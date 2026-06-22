@@ -48,13 +48,6 @@ export type ClientToolHandlers<
   ) => Promise<ToolHandlerResult>;
 };
 
-type EditableToolConfig<TSchema extends ZodRawShape> = {
-  isEditable: boolean;
-  editableArguments: ReadonlyArray<
-    Extract<keyof z.infer<z.ZodObject<TSchema>>, string>
-  >;
-};
-
 export interface ToolDefinition<
   TName extends string = string,
   TSchema extends ZodRawShape = ZodRawShape,
@@ -70,7 +63,9 @@ export interface ToolDefinition<
   displayLabels: ToolDisplayLabels;
   toolCostCategory: ToolCostCategory;
   freeUsage: boolean;
-  editable?: EditableToolConfig<TSchema>;
+  editableArguments: Array<
+    Extract<keyof z.infer<z.ZodObject<TSchema>>, string>
+  >;
   handler(
     params: z.infer<z.ZodObject<TSchema>>,
     extra: ToolHandlerExtra
@@ -106,7 +101,6 @@ export type ClientToolMeta<
   TName extends string = string,
   TSchema extends ZodRawShape = ZodRawShape,
 > = Omit<ClientToolDefinition<TName, TSchema>, "handler">;
-
 
 export function createClientToolsRecord<
   T extends {
