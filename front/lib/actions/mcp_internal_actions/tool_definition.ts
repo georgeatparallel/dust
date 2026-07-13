@@ -63,7 +63,7 @@ export interface ToolDefinition<
   displayLabels: ToolDisplayLabels;
   toolCostCategory: ToolCostCategory;
   freeUsage: boolean;
-  editableArguments: Array<
+  editableArguments?: Array<
     Extract<keyof z.infer<z.ZodObject<TSchema>>, string>
   >;
   handler(
