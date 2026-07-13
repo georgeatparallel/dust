@@ -436,7 +436,7 @@ export class ConversationFactory {
       workspace,
       conversation,
       agentConfig,
-      parentMessageId = null,
+      parentMessageModelId = null,
       rank = 0,
       mcpAction,
     }: {
@@ -446,7 +446,7 @@ export class ConversationFactory {
         | ConversationWithoutContentType
         | ConversationResource;
       agentConfig: LightAgentConfigurationType;
-      parentMessageId?: ModelId | null;
+      parentMessageModelId?: ModelId | null;
       rank?: number;
       mcpAction?: {
         toolConfiguration: LightServerSideMCPToolConfigurationType;
@@ -472,7 +472,7 @@ export class ConversationFactory {
       sId: generateRandomModelSId(),
       rank,
       conversationId: conversation.id,
-      parentId: parentMessageId,
+      parentId: parentMessageModelId,
       agentMessageId: agentMessageRow.id,
       workspaceId: workspace.id,
     });
