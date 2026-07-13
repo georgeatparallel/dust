@@ -6,6 +6,7 @@ import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { mockFullAgentMessage } from "@app/tests/utils/conversation_test_factories";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
+import type { AgentMessageType } from "@app/types/assistant/conversation";
 import type { TextContent } from "@app/types/assistant/generation";
 import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
 import assert from "assert";
@@ -299,6 +300,8 @@ The following skills are available for use with the skill_management__enable_ski
       richMentions: [],
       completionDurationMs: null,
       reactions: [],
+      resolvedModel: null,
+      modelResolutionMethod: null,
     } satisfies AgentMessageType;
 
     const steps = await getSteps(authenticator, {
