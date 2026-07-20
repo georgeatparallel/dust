@@ -45,7 +45,7 @@ import type {
   UserMessageTypeModel,
 } from "@app/types/assistant/generation";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
-import { removeNulls } from "@app/types/shared/utils/general";
+import { isString, removeNulls } from "@app/types/shared/utils/general";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 const RENDER_ACTIONS_CONCURRENCY = 5;
@@ -87,7 +87,6 @@ export type Step = {
   actions: {
     call: FunctionCallType;
     result: FunctionMessageTypeModel;
-    toolInputEditMessages: UserMessageTypeModel[];
     enabledSkillMessages: UserMessageTypeModel[];
   }[];
 };
@@ -96,32 +95,21 @@ function formatToolInputValueForModel(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function renderToolInputEditMessagesForAction(
+function renderUserEditedInputsNote(
   action: AgentMCPActionWithOutputType
-): UserMessageTypeModel[] {
+): string | null {
   if (!action.userEditedInputs) {
-    return [];
+    return null;
   }
 
-  const editedInputLines = Object.entries(action.userEditedInputs).map(
-    ([key, value]) => `- ${key}: ${formatToolInputValueForModel(value)}`
-  );
+  const editedInputLines = Object.entries(action.userEditedInputs)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, value]) => `- ${key}: ${formatToolInputValueForModel(value)}`);
   if (editedInputLines.length === 0) {
-    return [];
+    return null;
   }
 
-  return [
-    {
-      role: "user",
-      name: "system",
-      content: [
-        {
-          type: "text",
-          text: `<dust_system>\nThe user edited the inputs of this pending tool call before approving it.\n\nThe tool was executed with these user-edited input values:\n${editedInputLines.join("\n")}\n\nThe tool result above corresponds to the edited inputs.\n</dust_system>`,
-        },
-      ],
-    },
-  ];
+  return `The tool was executed with these user-edited input values:\n${editedInputLines.join("\n")}.`;
 }
 
 function renderEnabledSkillMessagesForAction(
@@ -248,6 +236,14 @@ async function renderActionForMultiActionsModel(
     output = JSON.stringify(outputItems.map(compactResourceItem));
   }
 
+  // When the user edited the tool inputs before approving, prepend a note
+  const editedInputsNote = renderUserEditedInputsNote(action);
+  if (editedInputsNote) {
+    output = isString(output)
+      ? `${editedInputsNote}\n${output}`
+      : [{ type: "text", text: editedInputsNote }, ...output];
+  }
+
   return {
     role: "function" as const,
     name: action.functionCallName,
@@ -300,7 +296,6 @@ export async function getSteps(
       result: await renderActionForMultiActionsModel(auth, action, model, {
         conversationId,
       }),
-      toolInputEditMessages: renderToolInputEditMessagesForAction(action),
       enabledSkillMessages: renderEnabledSkillMessagesForAction(action, {
         enabledSkillById,
       }),
@@ -308,12 +303,7 @@ export async function getSteps(
     { concurrency: RENDER_ACTIONS_CONCURRENCY }
   );
 
-  for (const {
-    action,
-    result,
-    toolInputEditMessages,
-    enabledSkillMessages,
-  } of renderedActions) {
+  for (const { action, result, enabledSkillMessages } of renderedActions) {
     const stepIndex = action.step;
     stepByStepIndex[stepIndex] = stepByStepIndex[stepIndex] || emptyStep();
     stepByStepIndex[stepIndex].actions.push({
@@ -323,7 +313,6 @@ export async function getSteps(
         arguments: JSON.stringify(action.params),
       },
       result,
-      toolInputEditMessages,
       enabledSkillMessages,
     });
   }
@@ -395,7 +384,6 @@ export async function getSteps(
                   function_call_id: functionCall.id,
                   content: "Error: tool execution failed",
                 },
-                toolInputEditMessages: [],
                 enabledSkillMessages: [],
               });
             }
