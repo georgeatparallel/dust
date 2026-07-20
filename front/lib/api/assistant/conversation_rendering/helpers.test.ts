@@ -6,7 +6,6 @@ import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { mockFullAgentMessage } from "@app/tests/utils/conversation_test_factories";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
-import type { AgentMessageType } from "@app/types/assistant/conversation";
 import type { TextContent } from "@app/types/assistant/generation";
 import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
 import assert from "assert";
@@ -239,48 +238,18 @@ The following skills are available for use with the skill_management__enable_ski
     const model = getSupportedModelConfig(agentConfig.model);
     assert(model, "Expected a supported model configuration.");
 
-    const message = {
-      id: 1,
-      agentMessageId: 1,
-      type: "agent_message",
-      sId: "agent_msg_1",
-      version: 1,
-      rank: 1,
-      branchId: null,
-      created: Date.now(),
-      completedTs: null,
-      parentMessageId: "user_msg_1",
-      parentAgentMessageId: null,
-      status: "succeeded",
-      content: null,
-      chainOfThought: null,
-      error: null,
-      visibility: "visible",
+    const message = mockFullAgentMessage({
       configuration: agentConfig,
-      skipToolsValidation: false,
-      costCredits: 1,
       actions: [
         {
-          id: 1,
-          sId: "action_1",
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          agentMessageId: 1,
-          internalMCPServerName: "gmail",
-          toolName: "send_mail",
-          mcpServerId: null,
           functionCallName: "gmail__send_mail",
           functionCallId: "toolu_send_mail",
-          params: { subject: "New subject" },
+          internalMCPServerName: "gmail",
+          toolName: "send_mail",
+          params: { subject: "Old subject" },
           userEditedInputs: { subject: "New subject" },
-          citationsAllocated: 0,
           status: "succeeded",
-          step: 0,
-          executionDurationMs: null,
-          displayLabels: null,
-          generatedFiles: [],
-          output: [{ type: "text", text: "Email sent." }],
-          citations: null,
+          output: "Email sent.",
         },
       ],
       contents: [
@@ -296,13 +265,7 @@ The following skills are available for use with the skill_management__enable_ski
           },
         },
       ],
-      modelInteractionDurationMs: null,
-      richMentions: [],
-      completionDurationMs: null,
-      reactions: [],
-      resolvedModel: null,
-      modelResolutionMethod: null,
-    } satisfies AgentMessageType;
+    });
 
     const steps = await getSteps(authenticator, {
       enabledSkillById: new Map(),
