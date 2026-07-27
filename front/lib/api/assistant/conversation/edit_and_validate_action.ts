@@ -25,7 +25,7 @@ function getChangedEditedInputs({
 
 function getEditableArguments(
   action: AgentMCPActionResource
-): Result<string[], DustError<"action_not_editable">> {
+): Result<readonly string[], DustError<"action_not_editable">> {
   const editableArguments = isLightServerSideMCPToolConfiguration(
     action.toolConfiguration
   )
