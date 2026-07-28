@@ -48,6 +48,7 @@ export async function createSandboxChildAction(
   auth: Authenticator,
   {
     parentActionId,
+    execId,
     agentId,
     conversationId,
     agentMessageId,
@@ -56,6 +57,7 @@ export async function createSandboxChildAction(
     rawInputs,
   }: {
     parentActionId: string;
+    execId: string;
     agentId: string;
     conversationId: string;
     agentMessageId: string;
@@ -274,7 +276,10 @@ export async function createSandboxChildAction(
       stepContext: {
         ...parentAction.stepContext,
         resumeState: null,
-        sandboxChildActionInfo: { parentActionId: parentAction.sId },
+        sandboxChildActionInfo: {
+          parentActionId: parentAction.sId,
+          execId,
+        },
       },
       transaction,
     });
