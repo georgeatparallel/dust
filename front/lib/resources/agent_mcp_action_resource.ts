@@ -41,7 +41,6 @@ import {
   batchFetchContentsFromGcs,
   batchWriteContentsToGcs,
   deleteActionOutputsFromGcs,
-  deleteContentsFromGcs,
   warmGcsContentCache,
 } from "@app/lib/resources/agent_mcp_action/output_storage";
 import { AgentStepContentResource } from "@app/lib/resources/agent_step_content_resource";
@@ -100,9 +99,8 @@ const DENIABLE_PENDING_STATUSES = [
   ...TOOL_EXECUTION_BLOCKED_STATUSES,
 ] as const satisfies readonly ToolExecutionStatus[];
 
-export type StagedActionOutputs = {
-  gcsPaths: string[];
-  itemIds: ModelId[];
+export type ActionOutputRows = {
+  rows: AgentMCPActionOutputItemModel[];
   outputItems: ToolOutputItemType[];
 };
 
@@ -1048,22 +1046,24 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     }>,
     { transaction }: { transaction?: Transaction } = {}
   ): Promise<Result<ToolOutputItemType[], Error>> {
-    const result = await this.stageOutputItems(auth, contents, { transaction });
-    if (result.isErr()) {
-      return result;
+    const outputRows = await this.createOutputRows(contents, { transaction });
+    const syncResult = await this.syncOutputRowsToGcs(auth, outputRows.rows, {
+      transaction,
+    });
+    if (syncResult.isErr()) {
+      return syncResult;
     }
-    return new Ok(result.value.outputItems);
+    return new Ok(outputRows.outputItems);
   }
 
-  async stageOutputItems(
-    auth: Authenticator,
+  async createOutputRows(
     contents: Array<{
       content: CallToolResult["content"][number];
       fileId?: ModelId;
     }>,
     { transaction }: { transaction?: Transaction } = {}
-  ): Promise<Result<StagedActionOutputs, Error>> {
-    const outputItems = await AgentMCPActionOutputItemModel.bulkCreate(
+  ): Promise<ActionOutputRows> {
+    const rows = await AgentMCPActionOutputItemModel.bulkCreate(
       contents.map((c) => {
         const { generatedFilePath, generatedFileContentType } =
           isToolGeneratedFilePath(c.content)
@@ -1087,10 +1087,32 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       { transaction }
     );
 
+    return {
+      rows,
+      outputItems: removeNulls(
+        rows.map((item) =>
+          item.content
+            ? {
+                content: item.content,
+                fileId: item.fileId ?? null,
+                file: item.file ?? null,
+                workspaceId: item.workspaceId,
+              }
+            : null
+        )
+      ),
+    };
+  }
+
+  async syncOutputRowsToGcs(
+    auth: Authenticator,
+    rows: AgentMCPActionOutputItemModel[],
+    { transaction }: { transaction?: Transaction } = {}
+  ): Promise<Result<void, Error>> {
     const gcsResult = await batchWriteContentsToGcs(
       auth,
       this,
-      outputItems.map((item) => ({
+      rows.map((item) => ({
         itemId: item.id,
         content: item.content,
       }))
@@ -1099,13 +1121,13 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     // GCS write is retried internally. If it still fails we surface the error rather than leaving
     // rows with no `contentGcsPath`. There is no acceptable degraded state.
     if (gcsResult.isErr()) {
-      return new Err(gcsResult.error);
+      return gcsResult;
     }
 
     await warmGcsContentCache(
       auth,
       removeNulls(
-        outputItems.map((item) => {
+        rows.map((item) => {
           const gcsPath = gcsResult.value.get(item.id);
           return gcsPath
             ? { itemId: item.id, gcsPath, content: item.content }
@@ -1117,7 +1139,7 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     // Update DB rows with their GCS paths.
     // TODO(2026-02-25 PERF): Optimize by writing items only once.
     await concurrentExecutor(
-      outputItems,
+      rows,
       async (item) => {
         const gcsPath = gcsResult.value.get(item.id);
         if (gcsPath) {
@@ -1134,47 +1156,7 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
       { concurrency: CONCURRENCY_UPDATE_OUTPUT_ITEMS }
     );
 
-    // Return the stored contents in the generic tool output item shape.
-    return new Ok({
-      gcsPaths: removeNulls(outputItems.map((item) => item.contentGcsPath)),
-      itemIds: outputItems.map((item) => item.id),
-      outputItems: removeNulls(
-        outputItems.map((item) =>
-          item.content
-            ? {
-                content: item.content,
-                fileId: item.fileId ?? null,
-                file: item.file ?? null,
-                workspaceId: item.workspaceId,
-              }
-            : null
-        )
-      ),
-    });
-  }
-
-  static async discardOutputItems(
-    auth: Authenticator,
-    stagedOutputs: StagedActionOutputs
-  ): Promise<void> {
-    const deleteResult = await deleteContentsFromGcs(stagedOutputs.gcsPaths);
-    if (deleteResult.isErr()) {
-      logger.error(
-        {
-          err: deleteResult.error,
-          itemIds: stagedOutputs.itemIds,
-          workspaceId: auth.getNonNullableWorkspace().sId,
-        },
-        "Failed to delete discarded MCP output content"
-      );
-    }
-
-    await AgentMCPActionOutputItemModel.destroy({
-      where: {
-        id: { [Op.in]: stagedOutputs.itemIds },
-        workspaceId: auth.getNonNullableWorkspace().id,
-      },
-    });
+    return new Ok(undefined);
   }
 
   static async fetchOutputItemsByActionIds(
