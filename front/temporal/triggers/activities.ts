@@ -21,7 +21,10 @@ import { getWebhookRequestPayloadFromGCS } from "@app/lib/triggers/webhook";
 import logger from "@app/logger/logger";
 import { makeTriggerScheduleId } from "@app/temporal/triggers/schedule_client";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
-import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
+import type {
+  ConversationWithoutContentType,
+  UserMessageOrigin,
+} from "@app/types/assistant/conversation";
 import type { TriggerType } from "@app/types/assistant/triggers";
 import type { WakeUpType } from "@app/types/assistant/wakeups";
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
@@ -32,6 +35,18 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 
 class TriggerNonRetryableError extends Error {}
+
+// The origin drives the agent loop QoS queue: schedule triggers and webhook triggers must stay
+// distinguishable once persisted.
+function getTriggerMessageOrigin(trigger: TriggerType): UserMessageOrigin {
+  if (trigger.kind !== "webhook") {
+    return "triggered";
+  }
+
+  return trigger.executionMode === "programmatic"
+    ? "triggered_programmatic"
+    : "triggered_webhook";
+}
 
 async function createConversationForAgentConfiguration({
   auth,
@@ -74,10 +89,7 @@ async function createConversationForAgentConfiguration({
     fullName: auth.getNonNullableUser().fullName(),
     email: auth.getNonNullableUser().email,
     profilePictureUrl: null,
-    origin:
-      trigger.kind === "webhook" && trigger.executionMode === "programmatic"
-        ? ("triggered_programmatic" as const)
-        : ("triggered" as const),
+    origin: getTriggerMessageOrigin(trigger),
     lastTriggerRunAt: lastRunAt?.getTime() ?? null,
   };
 

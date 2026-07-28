@@ -390,6 +390,7 @@ const USER_MESSAGE_ORIGINS = [
   "teams",
   "transcript",
   "triggered_programmatic",
+  "triggered_webhook",
   "triggered",
   "wakeup",
   "web",
@@ -737,6 +738,7 @@ const WhitelistableFeaturesSchema = FlexibleEnumSchema<
   | "custom_model_feature"
   | "anthropic_vertex_fallback"
   | "anthropic_cache_diagnostics"
+  | "agent_loop_qos_routing"
   | "audit_logs"
   | "claude_4_5_opus_feature"
   | "claude_4_opus_feature"

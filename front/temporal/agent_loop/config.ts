@@ -97,6 +97,7 @@ export function getQueueForUserMessageOrigin(
     case "wakeup":
       return "schedules";
     case "triggered_programmatic":
+    case "triggered_webhook":
     case "branch_anchor":
     case "reinforcement":
     case "transcript":

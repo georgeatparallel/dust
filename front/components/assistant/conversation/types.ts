@@ -164,7 +164,10 @@ export const getPredicateForRankAndBranch = (
 
 export const isTriggeredOrigin = (origin?: UserMessageOrigin | null) => {
   return (
-    origin && (origin === "triggered" || origin === "triggered_programmatic")
+    origin &&
+    (origin === "triggered" ||
+      origin === "triggered_programmatic" ||
+      origin === "triggered_webhook")
   );
 };
 
