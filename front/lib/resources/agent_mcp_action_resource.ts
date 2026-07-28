@@ -282,9 +282,11 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   static async fetchBlockedActionIds({
     actionIds,
     workspaceModelId,
+    transaction,
   }: {
     actionIds: string[];
     workspaceModelId: ModelId;
+    transaction?: Transaction;
   }): Promise<Set<string>> {
     if (actionIds.length === 0) {
       return new Set();
@@ -303,6 +305,7 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
         id: { [Op.in]: actionModelIds },
         status: { [Op.in]: TOOL_EXECUTION_BLOCKED_STATUSES },
       },
+      transaction,
     });
 
     return new Set(
@@ -1035,7 +1038,8 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     contents: Array<{
       content: CallToolResult["content"][number];
       fileId?: ModelId;
-    }>
+    }>,
+    { transaction }: { transaction?: Transaction } = {}
   ): Promise<Result<ToolOutputItemType[], Error>> {
     const outputItems = await AgentMCPActionOutputItemModel.bulkCreate(
       contents.map((c) => {
@@ -1057,7 +1061,8 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
           generatedFilePath,
           generatedFileContentType,
         };
-      })
+      }),
+      { transaction }
     );
 
     const gcsResult = await batchWriteContentsToGcs(
@@ -1096,7 +1101,10 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
         if (gcsPath) {
           await AgentMCPActionOutputItemModel.update(
             { contentGcsPath: gcsPath },
-            { where: { id: item.id, workspaceId: this.workspaceId } }
+            {
+              where: { id: item.id, workspaceId: this.workspaceId },
+              transaction,
+            }
           );
           item.contentGcsPath = gcsPath;
         }
