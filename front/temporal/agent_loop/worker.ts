@@ -24,10 +24,18 @@ import {
 import { publishDeferredEventsActivity } from "@app/temporal/agent_loop/activities/publish_deferred_events";
 import { runModelAndCreateActionsActivity } from "@app/temporal/agent_loop/activities/run_model_and_create_actions_wrapper";
 import { runToolActivity } from "@app/temporal/agent_loop/activities/run_tool";
-import { QUEUE_NAME } from "@app/temporal/agent_loop/config";
+import type { AgentLoopServiceName } from "@app/temporal/agent_loop/config";
+import {
+  BATCH_QUEUE_NAME,
+  INTERACTIVE_QUEUE_NAME,
+  PROGRAMMATIC_QUEUE_NAME,
+  QUEUE_NAME,
+  SCHEDULES_QUEUE_NAME,
+} from "@app/temporal/agent_loop/config";
 import { instrumentationSinks } from "@app/temporal/agent_loop/sinks";
 import { getWorkflowConfig } from "@app/temporal/bundle_helper";
 import { isDevelopment } from "@app/types/shared/env";
+import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { Context } from "@temporalio/activity";
 import {
@@ -45,15 +53,71 @@ const SHUTDOWN_TOOL_ABORT_DELAY_MS =
   SHUTDOWN_GRACE_TIME_MS - SHUTDOWN_ABORT_BUFFER_MS;
 
 export async function runAgentLoopWorker() {
+  return runAgentLoopWorkerForQueue({
+    taskQueue: QUEUE_NAME,
+    serviceName: "dust-agent-loop",
+    maxConcurrentActivityTaskExecutions: 75,
+  });
+}
+
+export async function runAgentLoopBatchWorker() {
+  return runAgentLoopWorkerForQueue({
+    taskQueue: BATCH_QUEUE_NAME,
+    serviceName: "dust-agent-loop-batch",
+    // Deliberately low: the batch queue is the load-shedding tier, backlog is the
+    // intended backpressure.
+    maxConcurrentActivityTaskExecutions: 25,
+  });
+}
+
+export async function runAgentLoopInteractiveWorker() {
+  return runAgentLoopWorkerForQueue({
+    taskQueue: INTERACTIVE_QUEUE_NAME,
+    serviceName: "dust-agent-loop-interactive",
+    maxConcurrentActivityTaskExecutions: 75,
+  });
+}
+
+export async function runAgentLoopProgrammaticWorker() {
+  return runAgentLoopWorkerForQueue({
+    taskQueue: PROGRAMMATIC_QUEUE_NAME,
+    serviceName: "dust-agent-loop-programmatic",
+    // Between the human-facing pools (75) and batch (25): programmatic callers tolerate
+    // queueing better than humans.
+    maxConcurrentActivityTaskExecutions: 50,
+  });
+}
+
+export async function runAgentLoopSchedulesWorker() {
+  return runAgentLoopWorkerForQueue({
+    taskQueue: SCHEDULES_QUEUE_NAME,
+    serviceName: "dust-agent-loop-schedules",
+    maxConcurrentActivityTaskExecutions: 75,
+  });
+}
+
+async function runAgentLoopWorkerForQueue({
+  taskQueue,
+  serviceName,
+  maxConcurrentActivityTaskExecutions,
+}: {
+  taskQueue: string;
+  serviceName: AgentLoopServiceName;
+  // Per-pod activity slots: the per-queue backpressure knob (bounds concurrent
+  // activities, and with them CPU and DB connection pressure).
+  maxConcurrentActivityTaskExecutions: number;
+}) {
   const { connection, namespace } = await getTemporalAgentWorkerConnection();
 
   // Initialize LLMs instrumentation for the worker.
-  initializeOpenTelemetryInstrumentation({ serviceName: "dust-agent-loop" });
+  initializeOpenTelemetryInstrumentation({ serviceName });
 
   const spanExporter = new NoopSpanExporter();
 
   const worker = await Worker.create({
     ...getWorkflowConfig({
+      // All agent-loop pools run the same workflow code and share the agent_loop bundle
+      // (build-temporal-bundles dedupes by workflows directory).
       workerName: "agent_loop",
       getWorkflowsPath: () => require.resolve("./workflows"),
     }),
@@ -72,14 +136,14 @@ export async function runAgentLoopWorker() {
       runModelAndCreateActionsActivity,
       runToolActivity,
     },
-    taskQueue: QUEUE_NAME,
+    taskQueue,
     connection,
     namespace,
     shutdownGraceTime: SHUTDOWN_GRACE_TIME_MS,
     // This also bounds the time until an activity may receive a cancellation signal.
     // See https://docs.temporal.io/encyclopedia/detecting-activity-failures#throttling
     maxHeartbeatThrottleInterval: "20 seconds",
-    maxConcurrentActivityTaskExecutions: 75,
+    maxConcurrentActivityTaskExecutions,
     interceptors: {
       workflowModules: removeNulls([
         !isDevelopment() || process.env.USE_TEMPORAL_BUNDLES === "true"
@@ -126,7 +190,10 @@ export async function runAgentLoopWorker() {
   try {
     await worker.run(); // this resolves after shutdown completes
   } catch (error) {
-    logger.error({ error }, "Agent loop worker error");
+    logger.error(
+      { err: normalizeError(error), taskQueue },
+      "Agent loop worker error"
+    );
   } finally {
     await connection.close();
     process.exit(0);

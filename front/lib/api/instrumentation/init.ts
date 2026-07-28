@@ -1,5 +1,6 @@
 import config from "@app/lib/api/config";
 import { FilteredLangfuseSpanProcessor } from "@app/lib/api/instrumentation/processor";
+import type { AgentLoopServiceName } from "@app/temporal/agent_loop/config";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { configureGlobalLogger, LogLevel } from "@langfuse/core";
 import type { Resource } from "@opentelemetry/resources";
@@ -18,7 +19,7 @@ export function initializeOpenTelemetryInstrumentation({
   serviceName,
 }: {
   serviceName:
-    | "dust-agent-loop"
+    | AgentLoopServiceName
     | "dust-front"
     | "dust-reinforcement"
     | "dust-project-todo";
