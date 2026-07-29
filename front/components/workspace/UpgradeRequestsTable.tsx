@@ -95,13 +95,17 @@ const requestedColumn: ColumnDef<RowData, string> = {
 
 function buildActionsColumn({
   seatPlans,
+  isEnterprise,
   onUpgradePlan,
-  onEditLimit,
+  onAllowUnlimitedSpend,
+  onSetCreditAmount,
   onDeny,
 }: {
   seatPlans: SeatPlanResponseBody;
+  isEnterprise: boolean;
   onUpgradePlan: (request: MembershipUpgradeRequestType) => void;
-  onEditLimit: (request: MembershipUpgradeRequestType) => void;
+  onAllowUnlimitedSpend: (request: MembershipUpgradeRequestType) => void;
+  onSetCreditAmount: (request: MembershipUpgradeRequestType) => void;
   onDeny: (request: MembershipUpgradeRequestType) => void;
 }): ColumnDef<RowData, string> {
   return {
@@ -118,10 +122,13 @@ function buildActionsColumn({
           </div>
         );
       }
-      // Hide "Upgrade plan" when there is no higher seat tier to move the
-      // requester to: their current seat already grants as many AWU credits as
-      // the richest seat the plan offers.
-      const canUpgradePlan = canUpgrade(request.requester.seatType, seatPlans);
+      // Hide "Upgrade to max plan" for enterprise workspaces (custom
+      // contracts, no self-serve plan ladder to move up), and whenever there
+      // is no higher seat tier to move the requester to: their current seat
+      // already grants as many AWU credits as the richest seat the plan
+      // offers.
+      const canUpgradePlan =
+        !isEnterprise && canUpgrade(request.requester.seatType, seatPlans);
       return (
         <div className="flex w-full items-center justify-end gap-2">
           <Button
@@ -136,21 +143,27 @@ function buildActionsColumn({
               size="sm"
               variant="highlight-secondary"
               icon={Check}
-              label="Upgrade plan"
+              label="Upgrade to max plan"
               onClick={() => onUpgradePlan(request)}
             />
           )}
           <Button
             size="sm"
             variant="outline"
-            label="Edit limit"
-            onClick={() => onEditLimit(request)}
+            label="Allow unlimited spend"
+            onClick={() => onAllowUnlimitedSpend(request)}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            label="Set credit amount"
+            onClick={() => onSetCreditAmount(request)}
           />
         </div>
       );
     },
     meta: {
-      className: "w-96",
+      className: "w-[34rem]",
     },
   };
 }
@@ -159,9 +172,11 @@ interface UpgradeRequestsTableProps {
   requests: MembershipUpgradeRequestType[];
   isLoading: boolean;
   seatPlans: SeatPlanResponseBody;
+  isEnterprise: boolean;
   pendingRequestIds: ReadonlySet<string>;
   onUpgradePlan: (request: MembershipUpgradeRequestType) => void;
-  onEditLimit: (request: MembershipUpgradeRequestType) => void;
+  onAllowUnlimitedSpend: (request: MembershipUpgradeRequestType) => void;
+  onSetCreditAmount: (request: MembershipUpgradeRequestType) => void;
   onDeny: (request: MembershipUpgradeRequestType) => void;
 }
 
@@ -169,9 +184,11 @@ export function UpgradeRequestsTable({
   requests,
   isLoading,
   seatPlans,
+  isEnterprise,
   pendingRequestIds,
   onUpgradePlan,
-  onEditLimit,
+  onAllowUnlimitedSpend,
+  onSetCreditAmount,
   onDeny,
 }: UpgradeRequestsTableProps) {
   const rows: RowData[] = useMemo(
@@ -195,12 +212,21 @@ export function UpgradeRequestsTable({
       requestedColumn,
       buildActionsColumn({
         seatPlans,
+        isEnterprise,
         onUpgradePlan,
-        onEditLimit,
+        onAllowUnlimitedSpend,
+        onSetCreditAmount,
         onDeny,
       }),
     ],
-    [seatPlans, onUpgradePlan, onEditLimit, onDeny]
+    [
+      seatPlans,
+      isEnterprise,
+      onUpgradePlan,
+      onAllowUnlimitedSpend,
+      onSetCreditAmount,
+      onDeny,
+    ]
   );
 
   if (isLoading) {

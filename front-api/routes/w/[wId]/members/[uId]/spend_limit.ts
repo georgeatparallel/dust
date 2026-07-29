@@ -27,6 +27,9 @@ const UpdateUserSpendLimitBodySchema = z.discriminatedUnion("kind", [
       .int()
       .min(MIN_USER_SPEND_LIMIT_AWU_CREDITS)
       .max(MAX_USER_SPEND_LIMIT_AWU_CREDITS),
+    // Epoch ms at which the override auto-reverts to unlimited. Omitted/null
+    // means it never expires.
+    expiresAt: z.number().int().positive().nullable().optional(),
   }),
 ]);
 
