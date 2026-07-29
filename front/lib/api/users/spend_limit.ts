@@ -5,6 +5,7 @@ import {
 import {
   buildAuditLogTarget,
   emitAuditLogEvent,
+  emitAuditLogEventDirect,
 } from "@app/lib/api/audit/workos_audit";
 import {
   getEffectiveSpendCapAwuCreditsForUser,
@@ -23,7 +24,7 @@ import {
 import { getCachedMetronomeCurrentBillingPeriod } from "@app/lib/metronome/contracts";
 import { getSeatAllowancesByNormalizedSeatType } from "@app/lib/metronome/seat_types";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
-import type { UserResource } from "@app/lib/resources/user_resource";
+import { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import {
   addFixedWindowCount,
@@ -381,6 +382,135 @@ export async function setUserSpendLimit(
   });
 
   return new Ok({ limit });
+}
+
+/**
+ * Revert an expired pool cap override back to the seat-type default. Called
+ * by the expiration sweep (`@app/temporal/spend_limit_expiration`) — never by
+ * an admin action, hence the system-actored, dedicated audit event rather
+ * than reusing `setUserSpendLimit`'s `member.spend_limit_updated`. A no-op
+ * (idempotent `Ok`) if the override was already cleared or never expires,
+ * e.g. an admin manually reverted it before the sweep ran.
+ */
+export async function expireUserSpendLimitOverride(
+  auth: Authenticator,
+  { userId }: { userId: string }
+): Promise<
+  Result<
+    { reverted: boolean; previousAwuCredits: number | null },
+    UserSpendLimitError
+  >
+> {
+  const workspace = auth.getNonNullableWorkspace();
+  if (!workspace.metronomeCustomerId) {
+    return new Err(
+      new UserSpendLimitError(
+        "workspace_not_metronome_billed",
+        "Workspace is not on Metronome billing."
+      )
+    );
+  }
+
+  // `getUserForWorkspace` requires `auth.user()`, which the system-actored
+  // `Authenticator` the expiration sweep runs as does not have. Fetch
+  // directly instead — the caller already scoped `userId` to this workspace.
+  const user = await UserResource.fetchById(userId);
+  if (!user) {
+    return new Err(
+      new UserSpendLimitError(
+        "user_not_found",
+        "Could not find the user in this workspace."
+      )
+    );
+  }
+
+  const membership =
+    await MembershipResource.getActiveMembershipOfUserInWorkspace({
+      user,
+      workspace,
+    });
+  if (!membership || membership.poolCapOverrideAwuCredits === null) {
+    return new Ok({ reverted: false, previousAwuCredits: null });
+  }
+
+  const previousAwuCredits = membership.poolCapOverrideAwuCredits;
+
+  await membership.updatePoolCapOverride({
+    poolCapOverrideAwuCredits: null,
+    poolCapOverrideExpiresAt: null,
+  });
+
+  const clearResult = await clearMetronomePerUserCapAlert({
+    metronomeCustomerId: workspace.metronomeCustomerId,
+    workspaceId: workspace.sId,
+    userId: user.sId,
+  });
+  if (clearResult.isErr()) {
+    logger.error(
+      {
+        workspaceId: workspace.sId,
+        userId: user.sId,
+        err: clearResult.error,
+      },
+      "[SpendLimitExpiration] Failed to clear per-user cap alert on expiry"
+    );
+    return new Err(
+      new UserSpendLimitError("metronome_error", clearResult.error.message)
+    );
+  }
+  const clearWarningResult = await clearMetronomePerUserWarningAlert({
+    metronomeCustomerId: workspace.metronomeCustomerId,
+    workspaceId: workspace.sId,
+    userId: user.sId,
+  });
+  if (clearWarningResult.isErr()) {
+    logger.warn(
+      {
+        workspaceId: workspace.sId,
+        userId: user.sId,
+        err: clearWarningResult.error,
+      },
+      "[SpendLimitExpiration] Failed to clear warning alert; continuing"
+    );
+  }
+
+  const metronomeContractId = auth.subscription()?.metronomeContractId ?? null;
+  if (metronomeContractId) {
+    const workspaceResource = await WorkspaceResource.fetchById(workspace.sId);
+    if (workspaceResource) {
+      void reconcileUser({
+        auth,
+        workspace: workspaceResource,
+        metronomeCustomerId: workspace.metronomeCustomerId,
+        userId: user.sId,
+        execute: true,
+      }).catch((err) => {
+        logger.warn(
+          { workspaceId: workspace.sId, userId: user.sId, err },
+          "[SpendLimitExpiration] reconcileUser after expiry failed; webhook will reconcile"
+        );
+      });
+    }
+  }
+
+  void emitAuditLogEventDirect({
+    workspace,
+    action: "membership.pool_cap_override_expired",
+    actor: { type: "system", id: "spend-limit-expiration", name: "Dust" },
+    targets: [
+      buildAuditLogTarget("workspace", workspace),
+      buildAuditLogTarget("user", {
+        sId: user.sId,
+        name: user.fullName() ?? "unknown",
+      }),
+    ],
+    context: { location: "internal" },
+    metadata: {
+      previous_awu_credits: String(previousAwuCredits),
+    },
+  });
+
+  return new Ok({ reverted: true, previousAwuCredits });
 }
 
 // Fixed-window bounds for the current Metronome contract billing cycle (the
