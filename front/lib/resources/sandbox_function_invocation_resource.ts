@@ -401,16 +401,11 @@ export class SandboxFunctionInvocationResource extends BaseResource<SandboxFunct
   }
 
   private async writeDataToGcs(): Promise<void> {
-    const writeResult = await withRetry(() =>
-      getPrivateUploadBucket()
-        .file(this.gcsPath)
-        .save(Buffer.from(JSON.stringify(this.data), "utf-8"), {
-          contentType: "application/json",
-        })
-    );
-    if (writeResult.isErr()) {
-      throw writeResult.error;
-    }
+    await getPrivateUploadBucket().uploadBufferToBucket({
+      buffer: Buffer.from(JSON.stringify(this.data), "utf-8"),
+      contentType: "application/json",
+      filePath: this.gcsPath,
+    });
   }
 
   private static async deleteDataFromGcs(gcsPaths: string[]): Promise<void> {

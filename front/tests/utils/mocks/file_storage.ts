@@ -245,6 +245,7 @@ class FileStorageMock {
       uploadFileToBucket: vi.fn().mockResolvedValue(undefined),
       uploadBufferToBucket: vi.fn(
         (args: { buffer: Buffer; contentType: string; filePath: string }) => {
+          this._objectStore.set(args.filePath, args.buffer.toString());
           this._saveFileCalls.push({
             filePath: args.filePath,
             content: args.buffer,
