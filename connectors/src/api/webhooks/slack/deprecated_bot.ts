@@ -5,7 +5,6 @@ import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { SlackConfigurationResource } from "@connectors/resources/slack_configuration_resource";
 import { removeNulls } from "@connectors/types/shared/utils/general";
 import type { WebClient } from "@slack/web-api";
-import type { Request, Response } from "express";
 import type { Logger } from "pino";
 
 async function sendSlackMessage(
@@ -48,14 +47,17 @@ async function makeSlackDeprecatedBotErrorMessage(
   return `Oops! That's the deprecated version of Dust. Mention <@${slackBotUserId}> instead!`;
 }
 
-export async function handleDeprecatedChatBot(
-  req: Request,
-  res: Response,
-  logger: Logger
-) {
-  const { event, team_id: slackTeamId } = req.body;
-  const { channel: slackChannel, ts: slackMessageTs } = event;
-
+export async function handleDeprecatedChatBot({
+  logger,
+  slackChannel,
+  slackMessageTs,
+  slackTeamId,
+}: {
+  logger: Logger;
+  slackChannel: string;
+  slackMessageTs: string;
+  slackTeamId: string;
+}) {
   const localLogger = logger.child({
     action: "handleDeprecatedChatBot",
     slackChannel,
@@ -67,11 +69,10 @@ export async function handleDeprecatedChatBot(
     slackTeamId,
     "slack"
   );
-  // If there are no slack configurations, return 200.
   if (slackConfigurations.length === 0) {
     localLogger.info("No deprecated Slack configurations found.", slackTeamId);
 
-    return res.status(200).send();
+    return;
   }
 
   const connectors = removeNulls(
@@ -90,9 +91,6 @@ export async function handleDeprecatedChatBot(
   const slackBotConfiguration = slackConfigurations.find(
     (c) => c.connectorId === slackBotConnector?.id
   );
-
-  // We need to answer 200 quickly to Slack, otherwise they will retry the HTTP request.
-  res.status(200).send();
 
   if (!deprecatedSlackConnector) {
     localLogger.info("No deprecated Slack connector found.");
