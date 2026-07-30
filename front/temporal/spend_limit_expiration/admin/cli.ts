@@ -6,7 +6,7 @@ const main = async () => {
 
   const [command] = argv._;
 
-  console.log(`Running command: ${command}`);
+  logger.info(`Running command: ${command}`);
 
   switch (command) {
     case "start":
