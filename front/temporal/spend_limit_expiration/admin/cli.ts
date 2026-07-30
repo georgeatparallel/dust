@@ -20,7 +20,7 @@ const main = async () => {
 
 main()
   .then(() => {
-    console.error("\x1b[32m%s\x1b[0m", `Done`);
+    logger.info("Done");
     process.exit(0);
   })
   .catch((err) => {
