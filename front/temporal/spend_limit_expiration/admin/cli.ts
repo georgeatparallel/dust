@@ -1,3 +1,4 @@
+import logger from "@app/logger/logger";
 import { createOrUpdateSpendLimitExpirationSchedule } from "@app/temporal/spend_limit_expiration/client";
 import parseArgs from "minimist";
 
