@@ -10,10 +10,13 @@ import type { UserMessageTypeModel } from "@app/types/assistant/generation";
 
 export type EnabledSkill = SkillResource;
 
-function renderSystemSkillMessage(text: string): UserMessageTypeModel {
+function renderSkillMessage(
+  text: string,
+  name: "system" | "user"
+): UserMessageTypeModel {
   return {
     role: "user",
-    name: "system",
+    name,
     content: [{ type: "text", text }],
   };
 }
@@ -34,25 +37,40 @@ export function getEnabledSkillInstructions(
   return `<${skill.name}>\n${modelInstructions}\n</${skill.name}>`;
 }
 
-export function renderEquippedSkillsUserMessage(
-  equippedSkills: SkillResource[]
+function renderAvailableSkillsUserMessage(
+  skills: Pick<SkillResource, "name" | "agentFacingDescription">[],
+  name: "system" | "user"
 ): UserMessageTypeModel | null {
-  if (equippedSkills.length === 0) {
+  if (skills.length === 0) {
     return null;
   }
 
   const enableSkillToolName = `${SKILL_MANAGEMENT_SERVER_NAME}${TOOL_NAME_SEPARATOR}${ENABLE_SKILL_TOOL_NAME}`;
-  const lines = equippedSkills.map(
+  const lines = skills.map(
     ({ name, agentFacingDescription }) =>
       `- **${name}**: ${agentFacingDescription.replaceAll("\n", "\n  ")}`
   );
 
-  return renderSystemSkillMessage(
+  return renderSkillMessage(
     `<dust_system>\n` +
       `The following skills are available for use with the ${enableSkillToolName} tool:\n\n` +
       `${lines.join("\n")}\n` +
-      `</dust_system>`
+      `</dust_system>`,
+    name
   );
+}
+
+export function renderEquippedSkillsUserMessage(
+  equippedSkills: SkillResource[]
+): UserMessageTypeModel | null {
+  return renderAvailableSkillsUserMessage(equippedSkills, "system");
+}
+
+export function renderFavoriteSkillsUserMessage(
+  favoriteSkills: SkillResource[]
+): UserMessageTypeModel | null {
+  // Only a leading name: "system" message receives the skills cache breakpoint.
+  return renderAvailableSkillsUserMessage(favoriteSkills, "user");
 }
 
 export function renderEnabledSkillUserMessageFromInstructions({
@@ -62,7 +80,8 @@ export function renderEnabledSkillUserMessageFromInstructions({
 }): UserMessageTypeModel {
   const skillInstructions = getEnabledSkillInstructions(skill);
 
-  return renderSystemSkillMessage(
-    `<dust_system>\n${skillInstructions}\n</dust_system>`
+  return renderSkillMessage(
+    `<dust_system>\n${skillInstructions}\n</dust_system>`,
+    "system"
   );
 }

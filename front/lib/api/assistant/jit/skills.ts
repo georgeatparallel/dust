@@ -17,12 +17,13 @@ export async function getSkillManagementServer(
   conversation: ConversationWithoutContentType,
   autoInternalViews: Map<AutoInternalMCPServerNameType, MCPServerViewResource>
 ): Promise<ServerSideMCPServerConfigurationType | null> {
-  const { equippedSkills } = await SkillResource.listForAgentLoop(auth, {
-    agentConfiguration,
-    conversation,
-  });
+  const { equippedSkills, favoriteSkills } =
+    await SkillResource.listForAgentLoop(auth, {
+      agentConfiguration,
+      conversation,
+    });
 
-  if (equippedSkills.length === 0) {
+  if (equippedSkills.length === 0 && favoriteSkills.length === 0) {
     return null;
   }
 
