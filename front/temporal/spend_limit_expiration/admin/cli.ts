@@ -25,6 +25,5 @@ main()
   })
   .catch((err) => {
     logger.error({ err }, `Error: ${err.message}`);
-    console.log(err);
     process.exit(1);
   });
