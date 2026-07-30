@@ -82,7 +82,8 @@ beforeEach(() => {
 
 async function setupExecutionTest(
   userIdentity: SandboxFunctionUserIdentityPolicy = "optional",
-  origin: SandboxFunctionInvocationOrigin = "delegated"
+  origin: SandboxFunctionInvocationOrigin = "delegated",
+  overrides?: { sandboxVersion?: string }
 ) {
   const { authenticator, workspace } = await createResourceTest({
     role: "admin",
@@ -109,7 +110,7 @@ async function setupExecutionTest(
     providerId: "test-provider-id",
     status: "running",
     baseImage: "dust-base",
-    version: "0.0.0-test",
+    version: overrides?.sandboxVersion ?? "0.0.0-test",
   });
   vi.mocked(ensurePodSandboxReady).mockResolvedValue(
     new Ok({ sandbox, freshlyCreated: false })
@@ -867,8 +868,7 @@ describe("SandboxFunctionInvocationResource", () => {
 
   it("persists a stdout envelope when the flag and capable image are set", async () => {
     const { authenticator, sandboxFunction, sandbox, invocation } =
-      await setupExecutionTest();
-    await sandbox.update({ version: "0.8.62" });
+      await setupExecutionTest({ sandboxVersion: "0.8.62" });
     vi.mocked(hasFeatureFlag).mockResolvedValue(true);
     const execSpy = vi.spyOn(sandbox, "exec").mockResolvedValue(
       new Ok({
@@ -901,8 +901,7 @@ describe("SandboxFunctionInvocationResource", () => {
 
   it("persists structured runner errors from stdout envelopes with exit 0", async () => {
     const { authenticator, sandboxFunction, sandbox, invocation } =
-      await setupExecutionTest();
-    await sandbox.update({ version: "0.8.62" });
+      await setupExecutionTest({ sandboxVersion: "0.8.62" });
     vi.mocked(hasFeatureFlag).mockResolvedValue(true);
     vi.spyOn(sandbox, "exec").mockResolvedValue(
       new Ok({
@@ -928,6 +927,42 @@ describe("SandboxFunctionInvocationResource", () => {
     );
     expect(refetched?.status).toBe("errored");
     expect(refetched?.error).toEqual({ code: "threw", message: "boom" });
+  });
+
+  it("persists a stdout invocation_failed envelope even when exit code is non-zero", async () => {
+    const { authenticator, sandboxFunction, sandbox, invocation } =
+      await setupExecutionTest({ sandboxVersion: "0.8.62" });
+    vi.mocked(hasFeatureFlag).mockResolvedValue(true);
+    vi.spyOn(sandbox, "exec").mockResolvedValue(
+      new Ok({
+        exitCode: 1,
+        stdout: JSON.stringify({
+          protocolVersion: 3,
+          delivery: "stdout",
+          outcome: {
+            ok: false,
+            error: {
+              code: "invocation_failed",
+              message: "function produced no output",
+            },
+          },
+        }),
+        stderr: "",
+      })
+    );
+
+    const executionResult = await invocation.execute(authenticator);
+    expect(executionResult.isOk()).toBe(true);
+
+    const refetched = await SandboxFunctionInvocationResource.fetchById(
+      authenticator,
+      { sandboxFunction, invocationId: invocation.sId }
+    );
+    expect(refetched?.status).toBe("errored");
+    expect(refetched?.error).toEqual({
+      code: "invocation_failed",
+      message: "function produced no output",
+    });
   });
 
   it("does not send --result-delivery stdout for an incapable image even when flagged", async () => {
