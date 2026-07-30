@@ -6,6 +6,7 @@ import {
 import {
   SPEND_LIMIT_EXPIRY_KINDS,
   type SpendLimitExpiryKind,
+  type UserSpendLimit,
 } from "@app/types/api/users/spend_limit";
 import {
   assertNever,
@@ -64,6 +65,9 @@ interface EditSpendLimitModalProps {
   // "Set credit amount" request-resolution action, where the admin has
   // already decided a specific amount is what's needed.
   forceOverride?: boolean;
+  // sId of the linked upgrade request, if any — forwarded on save so the
+  // granted amount/expiry gets recorded on it for the admin history view.
+  linkedRequestId?: string | null;
   onSavingChange?: (memberId: string, isSaving: boolean) => void;
   // Fired once the spend limit has been persisted successfully (not on cancel
   // or a load error). Used to resolve a linked upgrade request as approved.
@@ -76,6 +80,7 @@ export function EditSpendLimitModal({
   member,
   owner,
   forceOverride = false,
+  linkedRequestId,
   onSavingChange,
   onSaved,
 }: EditSpendLimitModalProps) {
@@ -191,9 +196,7 @@ export function EditSpendLimitModal({
     setIsSaving(true);
     onSavingChange?.(displayedMember.sId, true);
     try {
-      let limit:
-        | { kind: "unlimited" }
-        | { kind: "limited"; awuCredits: number; expiresAt: number | null };
+      let limit: UserSpendLimit;
       switch (kind) {
         case "default":
           limit = { kind: "unlimited" };
@@ -217,6 +220,7 @@ export function EditSpendLimitModal({
             kind: "limited",
             awuCredits: result.awuCredits,
             expiresAt,
+            expiryKind: expiryMode,
           };
           break;
         }
@@ -227,6 +231,7 @@ export function EditSpendLimitModal({
         memberId: displayedMember.sId,
         memberName: displayedMember.name,
         limit,
+        requestId: linkedRequestId,
       });
       if (body) {
         onSaved?.();

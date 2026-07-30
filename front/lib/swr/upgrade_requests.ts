@@ -8,7 +8,10 @@ import {
   useSWRWithDefaults,
 } from "@app/lib/swr/swr";
 import type { GetUpgradeRequestsResponseBody } from "@app/types/api/credits/upgrade_requests";
-import type { MembershipUpgradeRequestStatus } from "@app/types/memberships";
+import type {
+  MembershipSeatType,
+  MembershipUpgradeRequestStatus,
+} from "@app/types/memberships";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { useCallback } from "react";
 import type { Fetcher } from "swr";
@@ -90,6 +93,34 @@ export function useUpgradeRequests({
   };
 }
 
+// Admin-only: resolved (approved/denied) upgrade requests, for the History
+// tab. Disabled until that tab is visible — unlike the pending list, it has
+// no badge to keep fresh in the background.
+export function useUpgradeRequestsHistory({
+  workspaceId,
+  disabled,
+}: {
+  workspaceId: string;
+  disabled?: boolean;
+}) {
+  const { fetcher } = useFetcher();
+  const upgradeRequestsHistoryFetcher: Fetcher<GetUpgradeRequestsResponseBody> =
+    fetcher;
+
+  const { data, error, mutate } = useSWRWithDefaults(
+    `${upgradeRequestsUrl(workspaceId)}?status=resolved`,
+    upgradeRequestsHistoryFetcher,
+    { disabled }
+  );
+
+  return {
+    upgradeRequestsHistory: data?.requests ?? emptyArray(),
+    isUpgradeRequestsHistoryLoading: !error && !data && !disabled,
+    isUpgradeRequestsHistoryError: !!error,
+    mutateUpgradeRequestsHistory: mutate,
+  };
+}
+
 export function useResolveUpgradeRequest({
   workspaceId,
 }: {
@@ -103,17 +134,21 @@ export function useResolveUpgradeRequest({
       requestId,
       requesterName,
       status,
+      grantedSeatType,
     }: {
       requestId: string;
       requesterName: string;
       status: Exclude<MembershipUpgradeRequestStatus, "pending">;
+      // Set when the admin resolved the request via "Upgrade to max plan" —
+      // snapshotted onto the request for the history view.
+      grantedSeatType?: MembershipSeatType;
     }): Promise<boolean> => {
       const res = await clientFetch(
         `${upgradeRequestsUrl(workspaceId)}/${requestId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status }),
+          body: JSON.stringify({ status, grantedSeatType }),
         }
       );
 

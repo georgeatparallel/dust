@@ -2,12 +2,15 @@ import { frontSequelize } from "@app/lib/resources/storage";
 import { DataTypes } from "@app/lib/resources/storage/data_types";
 import { UserModel } from "@app/lib/resources/storage/models/user";
 import { WorkspaceAwareModel } from "@app/lib/resources/storage/wrappers/workspace_models";
+import type { SpendLimitExpiryKind } from "@app/types/api/users/spend_limit";
 import {
   MAX_UPGRADE_REQUEST_REASON_LENGTH_CHARS,
   MEMBERSHIP_UPGRADE_REQUEST_PENDING_STATUS,
+  type MembershipSeatType,
   type MembershipUpgradeRequestStatus,
 } from "@app/types/memberships";
 import type { CreationOptional, ForeignKey, NonAttribute } from "sequelize";
+import { Op } from "sequelize";
 
 // A member-initiated request to have their per-user spend limit raised by a
 // workspace admin. A member can have at most one `pending` request at a time
@@ -24,6 +27,29 @@ export class MembershipUpgradeRequestModel extends WorkspaceAwareModel<Membershi
 
   // Why the member needs the raised limit - Optional
   declare reason: string | null;
+
+  // Snapshot of what was actually granted when this (approved) request was
+  // resolved, for the admin history view. Set by `recordGrant` (the
+  // spend-limit override slot, via the linked "Set credit amount"/"Allow
+  // unlimited spend" flows) or `recordSeatUpgrade` ("Upgrade to max plan"),
+  // whichever the admin used — at most one grant shape is ever set. All
+  // false/null for a denied request, or an approved one resolved with
+  // neither flow.
+  declare grantedAwuCredits: number | null;
+  declare grantedExpiresAt: Date | null;
+  // Which of the three expiry presets the admin chose — a concrete
+  // `grantedExpiresAt` alone can't distinguish "1 day" from "next credit
+  // refresh" once both resolve to close dates. Meaningless when
+  // `grantedAwuCredits` is null.
+  declare grantedExpiryKind: SpendLimitExpiryKind | null;
+  declare grantedUnlimitedSpend: CreationOptional<boolean>;
+  declare grantedSeatType: MembershipSeatType | null;
+  // When the recorded spend-limit-slot grant (amount or unlimited) stopped
+  // being the member's active override — either it expired (the sweep
+  // reverted an amount grant) or a later change superseded it. Null while
+  // still active; meaningless when neither `grantedAwuCredits` nor
+  // `grantedUnlimitedSpend` is set. Seat-upgrade grants never expire.
+  declare expiredAt: Date | null;
 
   // The member who requested the upgrade.
   declare userId: ForeignKey<UserModel["id"]>;
@@ -61,6 +87,36 @@ MembershipUpgradeRequestModel.init(
       allowNull: true,
       defaultValue: null,
     },
+    grantedAwuCredits: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      defaultValue: null,
+    },
+    grantedExpiresAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      defaultValue: null,
+    },
+    grantedExpiryKind: {
+      type: DataTypes.STRING(24),
+      allowNull: true,
+      defaultValue: null,
+    },
+    grantedUnlimitedSpend: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    grantedSeatType: {
+      type: DataTypes.STRING,
+      allowNull: true,
+      defaultValue: null,
+    },
+    expiredAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      defaultValue: null,
+    },
   },
   {
     modelName: "membership_upgrade_request",
@@ -82,6 +138,25 @@ MembershipUpgradeRequestModel.init(
       {
         fields: ["resolvedByUserId"],
         name: "membership_upgrade_requests_resolved_by_user_idx",
+      },
+      // Admin history view: resolved requests for a workspace, newest first
+      // (see `listResolvedByWorkspace`).
+      {
+        fields: ["workspaceId", "resolvedAt"],
+        name: "membership_upgrade_requests_workspace_resolved_at_idx",
+      },
+      // Closing out a user's still-active grant(s) before applying a new
+      // spend-limit override (see `expireActiveGrantsForUser`).
+      {
+        fields: ["workspaceId", "userId"],
+        where: {
+          [Op.or]: [
+            { grantedAwuCredits: { [Op.ne]: null } },
+            { grantedUnlimitedSpend: true },
+          ],
+          expiredAt: null,
+        },
+        name: "membership_upgrade_requests_user_active_grant_idx",
       },
     ],
   }

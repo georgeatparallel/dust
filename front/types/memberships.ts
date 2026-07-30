@@ -1,4 +1,5 @@
 import { NEAR_LIMIT_FRACTION } from "@app/lib/metronome/constants";
+import type { SpendLimitExpiryKind } from "@app/types/api/users/spend_limit";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 
 export const MEMBERSHIP_ROLE_TYPES = [
@@ -303,6 +304,26 @@ export interface MembershipUpgradeRequestType {
     image: string | null;
     seatType: MembershipSeatType | null;
   };
+  // The admin who approved/denied the request. Null while pending.
+  resolvedBy: {
+    sId: string;
+    name: string;
+    image: string | null;
+  } | null;
+  // Snapshot of what was actually granted when this (approved) request was
+  // resolved — at most one of `grantedAwuCredits`, `grantedUnlimitedSpend`,
+  // or `grantedSeatType` is set, depending on which resolution flow the
+  // admin used. All unset for a denied request, or an approved one resolved
+  // with neither flow.
+  grantedAwuCredits: number | null;
+  grantedExpiresAt: number | null;
+  grantedExpiryKind: SpendLimitExpiryKind | null;
+  grantedUnlimitedSpend: boolean;
+  grantedSeatType: MembershipSeatType | null;
+  // When the recorded spend-limit grant stopped being the member's active
+  // override (expired or superseded). Null while still active; meaningless
+  // when `grantedAwuCredits` is null.
+  expiredAt: number | null;
 }
 
 /**

@@ -18,6 +18,7 @@ import { MembersSelectionBanner } from "@app/components/workspace/MembersSelecti
 import { MembersUsageTable } from "@app/components/workspace/MembersUsageTable";
 import { getSeatIconColorClass } from "@app/components/workspace/seat_styles";
 import { TopUpsHistoryTable } from "@app/components/workspace/TopUpsHistoryTable";
+import { UpgradeRequestsHistoryTable } from "@app/components/workspace/UpgradeRequestsHistoryTable";
 import { UpgradeRequestsTable } from "@app/components/workspace/UpgradeRequestsTable";
 import { LockedSection } from "@app/components/workspace/usage/LockedSection";
 import { ModelTiersSettingsCard } from "@app/components/workspace/usage/ModelTiersSettingsCard";
@@ -74,6 +75,7 @@ import {
 import {
   useResolveUpgradeRequest,
   useUpgradeRequests,
+  useUpgradeRequestsHistory,
 } from "@app/lib/swr/upgrade_requests";
 import { useUsageSettings } from "@app/lib/swr/usage_settings";
 import {
@@ -262,12 +264,17 @@ export function UsagePage() {
   );
   const isWorkspaceAdmin = isAdmin(owner);
   const modelsPickerEnabled = hasFeature("models_picker") && isWorkspaceAdmin;
-  const [membersTab, setMembersTab] = useState<"members" | "requests">(
-    "members"
-  );
+  const [membersTab, setMembersTab] = useState<
+    "members" | "requests" | "history"
+  >("members");
   const { upgradeRequests, isUpgradeRequestsLoading } = useUpgradeRequests({
     workspaceId: owner.sId,
   });
+  const { upgradeRequestsHistory, isUpgradeRequestsHistoryLoading } =
+    useUpgradeRequestsHistory({
+      workspaceId: owner.sId,
+      disabled: membersTab !== "history",
+    });
 
   const filteredUpgradeRequests = useMemo(() => {
     const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -352,26 +359,33 @@ export function UsagePage() {
   // the request itself, independent of whatever already updated the seat or
   // spend limit.
   const resolveRequestApproved = useCallback(
-    (requestId: string): Promise<void> => {
+    (
+      requestId: string,
+      grantedSeatType?: MembershipSeatType
+    ): Promise<void> => {
       const request = upgradeRequests.find((r) => r.sId === requestId);
       return doResolveUpgradeRequest({
         requestId,
         requesterName: request?.requester.name ?? "Member",
         status: "approved",
+        grantedSeatType,
       }).then(() => undefined);
     },
     [upgradeRequests, doResolveUpgradeRequest]
   );
-  const handleApproveOnModalSaved = useCallback(() => {
-    if (!pendingApproveRequestId) {
-      return;
-    }
-    const requestId = pendingApproveRequestId;
-    setRequestResolving(requestId, true);
-    void resolveRequestApproved(requestId).finally(() =>
-      setRequestResolving(requestId, false)
-    );
-  }, [pendingApproveRequestId, resolveRequestApproved, setRequestResolving]);
+  const handleApproveOnModalSaved = useCallback(
+    (grantedSeatType?: MembershipSeatType) => {
+      if (!pendingApproveRequestId) {
+        return;
+      }
+      const requestId = pendingApproveRequestId;
+      setRequestResolving(requestId, true);
+      void resolveRequestApproved(requestId, grantedSeatType).finally(() =>
+        setRequestResolving(requestId, false)
+      );
+    },
+    [pendingApproveRequestId, resolveRequestApproved, setRequestResolving]
+  );
   const { doUpdateSpendLimit } = useUpdateUserSpendLimit({
     workspaceId: owner.sId,
   });
@@ -393,6 +407,7 @@ export function UsagePage() {
           memberId: member.sId,
           memberName: member.name,
           limit: { kind: "unlimited" },
+          requestId: request.sId,
         });
         if (body) {
           await resolveRequestApproved(request.sId);
@@ -674,13 +689,16 @@ export function UsagePage() {
     [confirm, doUpdateSeatType, handleSeatChangePendingChange, clearSelection]
   );
 
-  const handleSeatMutationSaved = useCallback(() => {
-    // Seat mutations can move a member in or out of the currently filtered set
-    // (for example with the seat filter), which makes the cross-page selection
-    // stale.
-    clearSelection();
-    handleApproveOnModalSaved();
-  }, [handleApproveOnModalSaved, clearSelection]);
+  const handleSeatMutationSaved = useCallback(
+    (seatType: MembershipSeatType) => {
+      // Seat mutations can move a member in or out of the currently filtered
+      // set (for example with the seat filter), which makes the cross-page
+      // selection stale.
+      clearSelection();
+      handleApproveOnModalSaved(seatType);
+    },
+    [handleApproveOnModalSaved, clearSelection]
+  );
 
   // Rows to spin while a bulk update runs — the request returns once the bulk
   // workflow has completed. For an "all matching" selection only the current
@@ -1138,9 +1156,13 @@ export function UsagePage() {
                   <ButtonsSwitchList
                     size="xs"
                     defaultValue="members"
-                    onValueChange={(v: string) =>
-                      setMembersTab(v === "requests" ? "requests" : "members")
-                    }
+                    onValueChange={(v: string) => {
+                      if (v === "requests" || v === "history") {
+                        setMembersTab(v);
+                      } else {
+                        setMembersTab("members");
+                      }
+                    }}
                   >
                     <ButtonsSwitch value="members" label="Members" />
                     <ButtonsSwitch
@@ -1153,6 +1175,7 @@ export function UsagePage() {
                           : undefined
                       }
                     />
+                    <ButtonsSwitch value="history" label="History" />
                   </ButtonsSwitchList>
                   {membersTab === "members" && (
                     <div className="flex flex-row items-center gap-2">
@@ -1169,12 +1192,13 @@ export function UsagePage() {
                   )}
                 </div>
                 <div className="flex flex-col gap-2 pt-2">
-                  {membersTab === "members" ? (
+                  {membersTab === "members" && (
                     <>
                       {selectionBanner}
                       {membersTable}
                     </>
-                  ) : (
+                  )}
+                  {membersTab === "requests" && (
                     <UpgradeRequestsTable
                       requests={filteredUpgradeRequests}
                       isLoading={isUpgradeRequestsLoading}
@@ -1185,6 +1209,12 @@ export function UsagePage() {
                       onAllowUnlimitedSpend={handleAllowUnlimitedSpendRequest}
                       onSetCreditAmount={handleSetCreditAmountRequest}
                       onDeny={handleDenyRequest}
+                    />
+                  )}
+                  {membersTab === "history" && (
+                    <UpgradeRequestsHistoryTable
+                      requests={upgradeRequestsHistory}
+                      isLoading={isUpgradeRequestsHistoryLoading}
                     />
                   )}
                 </div>
@@ -1271,6 +1301,7 @@ export function UsagePage() {
         member={editSpendLimitMember}
         owner={owner}
         forceOverride={pendingApproveRequestId !== null}
+        linkedRequestId={pendingApproveRequestId}
         onSavingChange={handleUsagePendingChange}
         onSaved={handleApproveOnModalSaved}
       />

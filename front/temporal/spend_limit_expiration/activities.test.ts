@@ -1,5 +1,7 @@
+import { Authenticator } from "@app/lib/auth";
 import * as spendLimits from "@app/lib/metronome/alerts/spend_limits";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { MembershipUpgradeRequestResource } from "@app/lib/resources/membership_upgrade_request_resource";
 import { expirePoolCapOverridesActivity } from "@app/temporal/spend_limit_expiration/activities";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
@@ -88,5 +90,42 @@ describe("expirePoolCapOverridesActivity", () => {
     await expirePoolCapOverridesActivity();
 
     expect(spendLimits.clearMetronomePerUserCapAlert).not.toHaveBeenCalled();
+  });
+
+  it("closes out the grant recorded on a linked upgrade request", async () => {
+    const workspace = await WorkspaceFactory.metronome({
+      metronomeCustomerId: "cust_linked_xxx",
+    });
+    const user = await UserFactory.basic();
+    const membership = await MembershipFactory.associate(workspace, user, {
+      role: "user",
+    });
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+    const requestResult = await MembershipUpgradeRequestResource.createPending(
+      auth,
+      { user, reason: null }
+    );
+    if (requestResult.isErr()) {
+      throw requestResult.error;
+    }
+    const request = requestResult.value;
+    await request.recordGrant({
+      kind: "limited",
+      awuCredits: 500,
+      expiresAt: new Date(Date.now() - 60 * 60 * 1000),
+      expiryKind: "one_day",
+    });
+    await membership.updatePoolCapOverride({
+      poolCapOverrideAwuCredits: 500,
+      poolCapOverrideExpiresAt: new Date(Date.now() - 60 * 60 * 1000),
+    });
+
+    await expirePoolCapOverridesActivity();
+
+    const updatedRequest = await MembershipUpgradeRequestResource.fetchById(
+      auth,
+      request.sId
+    );
+    expect(updatedRequest?.expiredAt).not.toBeNull();
   });
 });

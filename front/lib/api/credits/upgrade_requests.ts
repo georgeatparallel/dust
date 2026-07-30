@@ -13,6 +13,7 @@ import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { MembershipUpgradeRequestResource } from "@app/lib/resources/membership_upgrade_request_resource";
 import logger from "@app/logger/logger";
 import type {
+  MembershipSeatType,
   MembershipUpgradeRequestStatus,
   MembershipUpgradeRequestType,
 } from "@app/types/memberships";
@@ -234,17 +235,35 @@ export async function listPendingUpgradeRequests(
   return requests.map((r) => r.toJSON());
 }
 
+// Admin-only: the most recently resolved requests, for the history view.
+const RESOLVED_UPGRADE_REQUESTS_HISTORY_LIMIT = 100;
+
+export async function listResolvedUpgradeRequests(
+  auth: Authenticator
+): Promise<MembershipUpgradeRequestType[]> {
+  const requests =
+    await MembershipUpgradeRequestResource.listResolvedByWorkspace(auth, {
+      limit: RESOLVED_UPGRADE_REQUESTS_HISTORY_LIMIT,
+    });
+  return requests.map((r) => r.toJSON());
+}
+
 // Admin-only: record the outcome of a request. The actual spend-limit / seat
 // change is performed by the existing flows; this only marks the request.
+// `grantedSeatType`, when the admin resolved it via "Upgrade to max plan", is
+// snapshotted alongside for the history view — see
+// `MembershipUpgradeRequestResource.recordSeatUpgrade`.
 export async function resolveUpgradeRequest(
   auth: Authenticator,
   {
     requestId,
     status,
+    grantedSeatType,
     auditContext,
   }: {
     requestId: string;
     status: Exclude<MembershipUpgradeRequestStatus, "pending">;
+    grantedSeatType?: MembershipSeatType | null;
     auditContext?: AuditLogContext;
   }
 ): Promise<Result<MembershipUpgradeRequestType, UpgradeRequestError>> {
@@ -264,6 +283,10 @@ export async function resolveUpgradeRequest(
     return new Err(
       new UpgradeRequestError("request_not_pending", result.error.message)
     );
+  }
+
+  if (status === "approved" && grantedSeatType) {
+    await request.recordSeatUpgrade(grantedSeatType);
   }
 
   void emitAuditLogEvent({

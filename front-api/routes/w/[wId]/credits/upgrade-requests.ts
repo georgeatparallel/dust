@@ -3,6 +3,7 @@ import type { UpgradeRequestError } from "@app/lib/api/credits/upgrade_requests"
 import {
   createUpgradeRequest,
   listPendingUpgradeRequests,
+  listResolvedUpgradeRequests,
   resolveUpgradeRequest,
 } from "@app/lib/api/credits/upgrade_requests";
 import type {
@@ -11,7 +12,10 @@ import type {
   PostUpgradeRequestResponseBody,
 } from "@app/types/api/credits/upgrade_requests";
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
-import { MAX_UPGRADE_REQUEST_REASON_LENGTH_CHARS } from "@app/types/memberships";
+import {
+  MAX_UPGRADE_REQUEST_REASON_LENGTH_CHARS,
+  MEMBERSHIP_SEAT_TYPES,
+} from "@app/types/memberships";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import { ensureIsManager } from "@front-api/middlewares/ensure_role";
@@ -25,6 +29,15 @@ const ParamsSchema = z.object({
 
 const ResolveBodySchema = z.object({
   status: z.union([z.literal("approved"), z.literal("denied")]),
+  // Set when the admin resolved the request via "Upgrade to max plan" —
+  // snapshotted onto the request for the history view.
+  grantedSeatType: z.enum(MEMBERSHIP_SEAT_TYPES).optional(),
+});
+
+// Omitted/"pending" preserves the existing behavior (the requests queue);
+// "resolved" switches to the admin history view.
+const ListUpgradeRequestsQuerySchema = z.object({
+  status: z.union([z.literal("pending"), z.literal("resolved")]).optional(),
 });
 
 const CreateUpgradeRequestBodySchema = z.object({
@@ -79,9 +92,14 @@ const app = workspaceApp();
 app.get(
   "/",
   ensureIsManager(),
+  validate("query", ListUpgradeRequestsQuerySchema),
   async (ctx): HandlerResult<GetUpgradeRequestsResponseBody> => {
     const auth = ctx.get("auth");
-    const requests = await listPendingUpgradeRequests(auth);
+    const { status } = ctx.req.valid("query");
+    const requests =
+      status === "resolved"
+        ? await listResolvedUpgradeRequests(auth)
+        : await listPendingUpgradeRequests(auth);
     return ctx.json({ requests });
   }
 );
@@ -114,10 +132,11 @@ app.patch(
   async (ctx): HandlerResult<PatchUpgradeRequestResponseBody> => {
     const auth = ctx.get("auth");
     const { requestId } = ctx.req.valid("param");
-    const { status } = ctx.req.valid("json");
+    const { status, grantedSeatType } = ctx.req.valid("json");
     const result = await resolveUpgradeRequest(auth, {
       requestId,
       status,
+      grantedSeatType,
       auditContext: getAuditLogContext(auth),
     });
     if (result.isErr()) {

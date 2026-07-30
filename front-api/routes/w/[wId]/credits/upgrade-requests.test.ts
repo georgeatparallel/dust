@@ -230,4 +230,85 @@ describe("/api/w/[wId]/credits/upgrade-requests", () => {
       expect(response.status).toBe(403);
     });
   });
+
+  describe("GET ?status=resolved (history)", () => {
+    it("only lists resolved requests, most recently resolved first", async () => {
+      const workspace = await creditPricedWorkspace();
+      const { user: member } = await createMemberRequest(workspace);
+
+      await createPrivateApiMockRequest({
+        method: "GET",
+        role: "admin",
+        workspace,
+      });
+      const { sId: requestId } = (
+        await (await honoApp.request(upgradeRequestsUrl(workspace.sId))).json()
+      ).requests[0];
+
+      const resolvedListBeforeResolve = await honoApp.request(
+        `${upgradeRequestsUrl(workspace.sId)}?status=resolved`
+      );
+      expect((await resolvedListBeforeResolve.json()).requests).toHaveLength(0);
+
+      await honoApp.request(
+        `${upgradeRequestsUrl(workspace.sId)}/${requestId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "denied" }),
+        }
+      );
+
+      const resolvedListResponse = await honoApp.request(
+        `${upgradeRequestsUrl(workspace.sId)}?status=resolved`
+      );
+      expect(resolvedListResponse.status).toBe(200);
+      const { requests: resolvedRequests } = await resolvedListResponse.json();
+      expect(resolvedRequests).toHaveLength(1);
+      expect(resolvedRequests[0].sId).toBe(requestId);
+      expect(resolvedRequests[0].status).toBe("denied");
+      expect(resolvedRequests[0].requester.sId).toBe(member.sId);
+
+      // Still absent from the pending list.
+      const pendingListResponse = await honoApp.request(
+        upgradeRequestsUrl(workspace.sId)
+      );
+      expect((await pendingListResponse.json()).requests).toHaveLength(0);
+    });
+
+    it("PATCH with grantedSeatType snapshots the seat upgrade for history", async () => {
+      const workspace = await creditPricedWorkspace();
+      await createMemberRequest(workspace);
+
+      await createPrivateApiMockRequest({
+        method: "GET",
+        role: "admin",
+        workspace,
+      });
+      const { sId: requestId } = (
+        await (await honoApp.request(upgradeRequestsUrl(workspace.sId))).json()
+      ).requests[0];
+
+      const patchResponse = await honoApp.request(
+        `${upgradeRequestsUrl(workspace.sId)}/${requestId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: "approved",
+            grantedSeatType: "max",
+          }),
+        }
+      );
+      expect(patchResponse.status).toBe(200);
+
+      const resolvedListResponse = await honoApp.request(
+        `${upgradeRequestsUrl(workspace.sId)}?status=resolved`
+      );
+      const { requests } = await resolvedListResponse.json();
+      expect(requests[0].grantedSeatType).toBe("max");
+      expect(requests[0].grantedAwuCredits).toBeNull();
+      expect(requests[0].grantedUnlimitedSpend).toBe(false);
+    });
+  });
 });

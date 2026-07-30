@@ -24,6 +24,7 @@ import {
 import { getCachedMetronomeCurrentBillingPeriod } from "@app/lib/metronome/contracts";
 import { getSeatAllowancesByNormalizedSeatType } from "@app/lib/metronome/seat_types";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
+import { MembershipUpgradeRequestResource } from "@app/lib/resources/membership_upgrade_request_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import {
@@ -32,6 +33,7 @@ import {
   getFixedWindowCount,
   setFixedWindowCount,
 } from "@app/lib/utils/rate_limiter";
+import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
 import type {
   GetUserSpendLimitResponse,
@@ -172,10 +174,16 @@ export async function setUserSpendLimit(
     userId,
     limit,
     auditContext,
+    requestId,
   }: {
     userId: string;
     limit: UserSpendLimit;
     auditContext: AuditLogContext;
+    // Set when this save resolves a specific upgrade request (the admin used
+    // "Set credit amount" or "Allow unlimited spend" from that request in the
+    // requests table). Snapshots the granted amount/expiry onto that request
+    // for history — see `MembershipUpgradeRequestResource.recordGrant`.
+    requestId?: string | null;
   }
 ): Promise<Result<SetUserSpendLimitResponse, UserSpendLimitError>> {
   const workspace = auth.getNonNullableWorkspace();
@@ -241,17 +249,60 @@ export async function setUserSpendLimit(
     );
   }
 
-  // Persist the admin's intent first: the membership is the source of truth,
-  // the Metronome alerts below are derived enforcement (a failed sync can be
-  // retried and re-derives from this value).
-  await membership.updatePoolCapOverride({
-    poolCapOverrideAwuCredits:
-      limit.kind === "limited" ? limit.awuCredits : null,
-    poolCapOverrideExpiresAt:
-      limit.kind === "limited" && limit.expiresAt
-        ? new Date(limit.expiresAt)
-        : null,
+  // The membership override and its linked-request grant snapshot must land
+  // together — a crash between them would leave the history view
+  // inconsistent with the actual override (harmless for enforcement, which
+  // only reads the membership, but confusing to display).
+  const request = requestId
+    ? await MembershipUpgradeRequestResource.fetchById(auth, requestId)
+    : null;
+
+  await withTransaction(async (transaction) => {
+    // Any override change (whether or not this save is itself
+    // request-linked) supersedes whatever grant was previously tracked as
+    // active for this user — close it out before applying the new value.
+    await MembershipUpgradeRequestResource.expireActiveGrantsForUser(
+      auth,
+      { user },
+      { transaction }
+    );
+
+    // Persist the admin's intent first: the membership is the source of
+    // truth, the Metronome alerts below are derived enforcement (a failed
+    // sync can be retried and re-derives from this value).
+    await membership.updatePoolCapOverride(
+      {
+        poolCapOverrideAwuCredits:
+          limit.kind === "limited" ? limit.awuCredits : null,
+        poolCapOverrideExpiresAt:
+          limit.kind === "limited" && limit.expiresAt
+            ? new Date(limit.expiresAt)
+            : null,
+      },
+      transaction
+    );
+
+    if (request) {
+      await request.recordGrant(
+        limit.kind === "limited"
+          ? {
+              kind: "limited",
+              awuCredits: limit.awuCredits,
+              expiresAt: limit.expiresAt ? new Date(limit.expiresAt) : null,
+              expiryKind: limit.expiryKind ?? null,
+            }
+          : { kind: "unlimited" },
+        { transaction }
+      );
+    }
   });
+
+  if (requestId && !request) {
+    logger.warn(
+      { workspaceId: workspace.sId, userId: user.sId, requestId },
+      "[Metronome PerUserCap] Linked upgrade request not found; grant not recorded on it"
+    );
+  }
 
   switch (limit.kind) {
     case "unlimited": {
@@ -434,6 +485,10 @@ export async function expireUserSpendLimitOverride(
   }
 
   const previousAwuCredits = membership.poolCapOverrideAwuCredits;
+
+  await MembershipUpgradeRequestResource.expireActiveGrantsForUser(auth, {
+    user,
+  });
 
   await membership.updatePoolCapOverride({
     poolCapOverrideAwuCredits: null,

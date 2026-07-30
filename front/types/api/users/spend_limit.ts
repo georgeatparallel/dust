@@ -1,7 +1,10 @@
 // Which of the three expiry presets an admin chose for a custom limit —
 // distinguishes "1 day" from "next credit refresh" even when both resolve to
-// a similar epoch. Single source of truth for both the client (the modal's
-// radio group) and the server (request validation).
+// a similar epoch, and the distinction matters for display. Not itself used
+// for enforcement. Single source of truth for the client (the modal's radio
+// group), the request-history snapshot (see
+// `MembershipUpgradeRequestResource.recordGrant`), and server-side
+// validation.
 export const SPEND_LIMIT_EXPIRY_KINDS = [
   "never",
   "one_day",
@@ -18,6 +21,7 @@ export type UserSpendLimit =
       // Epoch ms at which the override auto-reverts to unlimited. Omitted/null
       // means it never expires.
       expiresAt?: number | null;
+      expiryKind?: SpendLimitExpiryKind;
     };
 
 export type GetUserSpendLimitResponse = UserSpendLimit & {
