@@ -13,7 +13,7 @@ const main = async () => {
       await createOrUpdateSpendLimitExpirationSchedule();
       return;
     default:
-      console.log("Unknown command, possible values: `start`");
+      logger.info("Unknown command, possible values: `start`");
       return;
   }
 };
