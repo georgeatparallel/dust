@@ -35,7 +35,7 @@ import { getConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { dismissMention } from "@app/lib/api/assistant/conversation/mentions";
 import {
   createAgentMessages,
-  resolveModelsForMentionedAgents,
+  resolveModelForMentionedAgent,
 } from "@app/lib/api/assistant/conversation/messages";
 import { resolveAuthentication } from "@app/lib/api/assistant/conversation/resolve_authentication";
 import { retryBlockedActions } from "@app/lib/api/assistant/conversation/retry_blocked_actions";
@@ -663,7 +663,7 @@ describe("dismissMention", () => {
         }
       );
 
-      const agentMentions: MentionType[] = [
+      const _agentMentions: MentionType[] = [
         {
           configurationId: agentConfig.sId,
         } satisfies AgentMention,
@@ -674,15 +674,14 @@ describe("dismissMention", () => {
         conversation: refreshedConversation.value,
         metadata: {
           type: "create",
-          mentions: agentMentions,
-          agentConfigurations: [agentConfig],
+          agentConfiguration: agentConfig,
           skipToolsValidation: false,
           nextMessageRank: 1,
           userMessage,
-          resolvedModels: await resolveModelsForMentionedAgents(refreshedAuth, {
-            agentConfigurations: [agentConfig],
+          modelResolution: await resolveModelForMentionedAgent(refreshedAuth, {
+            configuration: agentConfig,
           }),
-          restrictedAgentIds: new Set<string>(),
+          isRestrictedBySpaceUsage: false,
         },
       });
 
