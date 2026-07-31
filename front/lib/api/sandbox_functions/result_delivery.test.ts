@@ -6,13 +6,13 @@ import { describe, expect, it } from "vitest";
 
 describe("supportsStdoutResultDelivery", () => {
   it("accepts the first capable dust-base tag", () => {
-    expect(supportsStdoutResultDelivery("dust-base", "0.8.62")).toBe(true);
+    expect(supportsStdoutResultDelivery("dust-base", "0.8.64")).toBe(true);
   });
 
   it("rejects older tags, other images, and null versions", () => {
-    expect(supportsStdoutResultDelivery("dust-base", "0.8.61")).toBe(false);
+    expect(supportsStdoutResultDelivery("dust-base", "0.8.63")).toBe(false);
     expect(supportsStdoutResultDelivery("dust-base", null)).toBe(false);
-    expect(supportsStdoutResultDelivery("other", "0.8.62")).toBe(false);
+    expect(supportsStdoutResultDelivery("other", "0.8.64")).toBe(false);
   });
 });
 

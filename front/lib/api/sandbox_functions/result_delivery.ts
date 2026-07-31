@@ -6,7 +6,7 @@ import {
 // Append-only set of dust-base tags that ship a dsbx capable of
 // `--result-delivery stdout`. Do not reference DUST_BASE_IMAGE_VERSION here:
 // that constant moves with every bake, while older capable tags stay capable.
-const STDOUT_RESULT_CAPABLE_DUST_BASE_TAGS = new Set<string>(["0.8.62"]);
+const STDOUT_RESULT_CAPABLE_DUST_BASE_TAGS = new Set<string>(["0.8.64"]);
 
 /**
  * Whether the persisted sandbox image tuple can accept `--result-delivery stdout`.

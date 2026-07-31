@@ -868,7 +868,9 @@ describe("SandboxFunctionInvocationResource", () => {
 
   it("persists a stdout envelope when the flag and capable image are set", async () => {
     const { authenticator, sandboxFunction, sandbox, invocation } =
-      await setupExecutionTest({ sandboxVersion: "0.8.62" });
+      await setupExecutionTest("optional", "delegated", {
+        sandboxVersion: "0.8.64",
+      });
     vi.mocked(hasFeatureFlag).mockResolvedValue(true);
     const execSpy = vi.spyOn(sandbox, "exec").mockResolvedValue(
       new Ok({
@@ -901,7 +903,9 @@ describe("SandboxFunctionInvocationResource", () => {
 
   it("persists structured runner errors from stdout envelopes with exit 0", async () => {
     const { authenticator, sandboxFunction, sandbox, invocation } =
-      await setupExecutionTest({ sandboxVersion: "0.8.62" });
+      await setupExecutionTest("optional", "delegated", {
+        sandboxVersion: "0.8.64",
+      });
     vi.mocked(hasFeatureFlag).mockResolvedValue(true);
     vi.spyOn(sandbox, "exec").mockResolvedValue(
       new Ok({
@@ -931,7 +935,9 @@ describe("SandboxFunctionInvocationResource", () => {
 
   it("persists a stdout invocation_failed envelope even when exit code is non-zero", async () => {
     const { authenticator, sandboxFunction, sandbox, invocation } =
-      await setupExecutionTest({ sandboxVersion: "0.8.62" });
+      await setupExecutionTest("optional", "delegated", {
+        sandboxVersion: "0.8.64",
+      });
     vi.mocked(hasFeatureFlag).mockResolvedValue(true);
     vi.spyOn(sandbox, "exec").mockResolvedValue(
       new Ok({
