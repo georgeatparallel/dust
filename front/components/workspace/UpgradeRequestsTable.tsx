@@ -1,3 +1,4 @@
+import { ManageUpgradeRequestModal } from "@app/components/workspace/ManageUpgradeRequestModal";
 import { buildMemberNameColumn } from "@app/components/workspace/member_name_column";
 import type { SeatPlanResponseBody } from "@app/lib/api/credits/seat_plan";
 import { timeAgoFrom } from "@app/lib/utils";
@@ -5,16 +6,9 @@ import type {
   MembershipSeatType,
   MembershipUpgradeRequestType,
 } from "@app/types/memberships";
-import {
-  Button,
-  Check,
-  DataTable,
-  LoadingBlock,
-  Spinner,
-  X,
-} from "@dust-tt/sparkle";
+import { Button, DataTable, LoadingBlock, Spinner, X } from "@dust-tt/sparkle";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 type RowData = {
   sId: string;
@@ -94,18 +88,10 @@ const requestedColumn: ColumnDef<RowData, string> = {
 };
 
 function buildActionsColumn({
-  seatPlans,
-  isEnterprise,
-  onUpgradePlan,
-  onAllowUnlimitedSpend,
-  onSetCreditAmount,
+  onManage,
   onDeny,
 }: {
-  seatPlans: SeatPlanResponseBody;
-  isEnterprise: boolean;
-  onUpgradePlan: (request: MembershipUpgradeRequestType) => void;
-  onAllowUnlimitedSpend: (request: MembershipUpgradeRequestType) => void;
-  onSetCreditAmount: (request: MembershipUpgradeRequestType) => void;
+  onManage: (request: MembershipUpgradeRequestType) => void;
   onDeny: (request: MembershipUpgradeRequestType) => void;
 }): ColumnDef<RowData, string> {
   return {
@@ -122,13 +108,6 @@ function buildActionsColumn({
           </div>
         );
       }
-      // Hide "Upgrade to max plan" for enterprise workspaces (custom
-      // contracts, no self-serve plan ladder to move up), and whenever there
-      // is no higher seat tier to move the requester to: their current seat
-      // already grants as many AWU credits as the richest seat the plan
-      // offers.
-      const canUpgradePlan =
-        !isEnterprise && canUpgrade(request.requester.seatType, seatPlans);
       return (
         <div className="flex w-full items-center justify-end gap-2">
           <Button
@@ -138,32 +117,17 @@ function buildActionsColumn({
             label="Deny"
             onClick={() => onDeny(request)}
           />
-          {canUpgradePlan && (
-            <Button
-              size="sm"
-              variant="highlight-secondary"
-              icon={Check}
-              label="Upgrade to max plan"
-              onClick={() => onUpgradePlan(request)}
-            />
-          )}
           <Button
             size="sm"
             variant="outline"
-            label="Allow unlimited spend"
-            onClick={() => onAllowUnlimitedSpend(request)}
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            label="Set credit amount"
-            onClick={() => onSetCreditAmount(request)}
+            label="Manage"
+            onClick={() => onManage(request)}
           />
         </div>
       );
     },
     meta: {
-      className: "w-[34rem]",
+      className: "w-48",
     },
   };
 }
@@ -191,6 +155,9 @@ export function UpgradeRequestsTable({
   onSetCreditAmount,
   onDeny,
 }: UpgradeRequestsTableProps) {
+  const [manageRequest, setManageRequest] =
+    useState<MembershipUpgradeRequestType | null>(null);
+
   const rows: RowData[] = useMemo(
     () =>
       requests.map((request) => ({
@@ -211,22 +178,11 @@ export function UpgradeRequestsTable({
       reasonColumn,
       requestedColumn,
       buildActionsColumn({
-        seatPlans,
-        isEnterprise,
-        onUpgradePlan,
-        onAllowUnlimitedSpend,
-        onSetCreditAmount,
+        onManage: setManageRequest,
         onDeny,
       }),
     ],
-    [
-      seatPlans,
-      isEnterprise,
-      onUpgradePlan,
-      onAllowUnlimitedSpend,
-      onSetCreditAmount,
-      onDeny,
-    ]
+    [onDeny]
   );
 
   if (isLoading) {
@@ -249,5 +205,25 @@ export function UpgradeRequestsTable({
     );
   }
 
-  return <DataTable<RowData> data={rows} columns={columns} />;
+  // Hide "Upgrade to max plan" for enterprise workspaces (custom contracts, no
+  // self-serve plan ladder to move up), and whenever there is no higher seat
+  // tier to move the requester to: their current seat already grants as many
+  // AWU credits as the richest seat the plan offers.
+  const canUpgradePlan =
+    !isEnterprise &&
+    canUpgrade(manageRequest?.requester.seatType ?? null, seatPlans);
+
+  return (
+    <>
+      <DataTable<RowData> data={rows} columns={columns} />
+      <ManageUpgradeRequestModal
+        request={manageRequest}
+        onClose={() => setManageRequest(null)}
+        canUpgradePlan={canUpgradePlan}
+        onUpgradePlan={onUpgradePlan}
+        onAllowUnlimitedSpend={onAllowUnlimitedSpend}
+        onSetCreditAmount={onSetCreditAmount}
+      />
+    </>
+  );
 }
