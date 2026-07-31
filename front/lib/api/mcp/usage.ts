@@ -125,10 +125,6 @@ async function fetchAgentsByMCPServer(
 async function fetchSkillsByMCPServer(
   auth: Authenticator
 ): Promise<Map<string, UsedBySkillType[]>> {
-  if (!auth.isAdmin()) {
-    return new Map();
-  }
-
   const skills = await SkillResource.listByWorkspace(auth, {
     status: "active",
     withInstructions: false,
@@ -171,9 +167,14 @@ export async function getMCPServersUsage(
     return {};
   }
 
+  // Skill dependencies are exposed by the admin Tools surface. Non-admin
+  // callers retain the existing agent-only usage response.
+  const skillsByMCPServerPromise = auth.isAdmin()
+    ? fetchSkillsByMCPServer(auth)
+    : Promise.resolve(new Map<string, UsedBySkillType[]>());
   const [agentsByMCPServer, skillsByMCPServer] = await Promise.all([
     fetchAgentsByMCPServer(auth),
-    fetchSkillsByMCPServer(auth),
+    skillsByMCPServerPromise,
   ]);
   const mcpServerIds = new Set([
     ...agentsByMCPServer.keys(),
