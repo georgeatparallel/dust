@@ -1,8 +1,5 @@
 import { getSkillAvatarIcon } from "@app/lib/skill";
-import type {
-  SkillUsageType,
-  UsedBySkillType,
-} from "@app/types/assistant/skill_configuration";
+import type { UsedBySkillType } from "@app/types/assistant/skill_configuration";
 import type { AgentsUsageType } from "@app/types/data_source";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
@@ -25,7 +22,7 @@ import { useState } from "react";
 type UsedByDropdownItem =
   | {
       kind: "agent";
-      agent: SkillUsageType["agents"][number];
+      agent: AgentsUsageType["agents"][number];
     }
   | {
       kind: "skill";
@@ -107,8 +104,12 @@ function UsedByButtonIcon({
 const USED_BY_BUTTON_CLASSES =
   "w-auto border-0 px-2 hover:bg-muted-background hover:text-foreground";
 
+type UsedByButtonUsage = AgentsUsageType & {
+  skills?: UsedBySkillType[];
+};
+
 interface UsedByButtonProps {
-  usage: AgentsUsageType | SkillUsageType | null;
+  usage: UsedByButtonUsage | null;
   onItemClick: (assistantSid: string) => void;
   onSkillClick?: (skillId: string) => void;
 }
@@ -122,7 +123,7 @@ export function UsedByButton({
   const [isOpen, setIsOpen] = useState(false);
 
   const agents = usage?.agents ?? [];
-  const skills = usage && "skills" in usage ? usage.skills : [];
+  const skills = usage?.skills ?? [];
   const agentCount = agents.length;
   const skillCount = skills.length;
   const totalCount = agentCount + skillCount;

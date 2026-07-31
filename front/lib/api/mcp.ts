@@ -17,12 +17,13 @@ import {
   isLightServerSideMCPToolConfiguration,
   isServerSideMCPToolConfiguration,
 } from "@app/lib/actions/types/guards";
-import type { MCPServersUsage } from "@app/lib/api/agent_actions";
 import type {
   PatchMCPServerBodySchema,
   PostRequestActionsAccessBodySchema,
   UpdateMCPToolSettingsBodySchema,
 } from "@app/lib/api/mcp_schemas";
+import type { UsedBySkillType } from "@app/types/assistant/skill_configuration";
+import type { AgentsUsageType } from "@app/types/data_source";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { EditedByUser } from "@app/types/user";
@@ -226,6 +227,14 @@ export type PatchMCPServerResponseBody = {
 export type DeleteMCPServerResponseBody = {
   deleted: boolean;
 };
+
+export type MCPServerUsageType = {
+  count: number;
+  agents: AgentsUsageType["agents"];
+  skills: UsedBySkillType[];
+};
+
+export type MCPServersUsage = Record<string, MCPServerUsageType>;
 
 export type GetMCPServersUsageResponseBody = {
   usage: MCPServersUsage;

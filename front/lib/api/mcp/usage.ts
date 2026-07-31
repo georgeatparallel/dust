@@ -1,17 +1,16 @@
 import { remoteMCPServerNameToSId } from "@app/lib/actions/mcp_helper";
+import type { MCPServersUsage, MCPServerUsageType } from "@app/lib/api/mcp";
 import type { Authenticator } from "@app/lib/auth";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
 import { getFrontReplicaDbConnection } from "@app/lib/resources/storage";
-import type { SkillUsageType } from "@app/types/assistant/skill_configuration";
+import type { UsedBySkillType } from "@app/types/assistant/skill_configuration";
 import type { ModelId } from "@app/types/shared/model_id";
 import { QueryTypes } from "sequelize";
 
-// To use in case of heavy db load emergency with these usages queries
-// If it is a problem, let's add caching
+// To use in case of heavy db load emergency with these usages queries.
+// If it is a problem, let's add caching.
 const DISABLE_QUERIES = false;
-
-export type MCPServersUsage = Record<string, SkillUsageType>;
 
 interface MCPServerIdentityRow {
   internalMCPServerId: string | null;
@@ -66,7 +65,7 @@ async function buildVisibilityFilter(auth: Authenticator): Promise<{
   };
 }
 
-function getMCPServerUsageKey(
+function getMCPServerId(
   row: MCPServerIdentityRow,
   workspaceId: ModelId
 ): string {
@@ -84,47 +83,16 @@ function getMCPServerUsageKey(
   throw new Error("MCP server usage row has no server identifier");
 }
 
-function rowToUsageEntry(
-  row: MCPServerAgentUsageRow,
-  workspaceId: ModelId
-): { key: string; usage: SkillUsageType } {
-  return {
-    key: getMCPServerUsageKey(row, workspaceId),
-    usage: {
-      count: row.sIds.length,
-      agents: row.sIds.map((sId, index) => ({
-        sId,
-        name: row.names[index],
-        pictureUrl: row.pictureUrls[index],
-      })),
-      skills: [],
-    },
-  };
-}
-
-export async function getToolsUsage(
+async function fetchAgentsByMCPServer(
   auth: Authenticator
-): Promise<MCPServersUsage> {
-  const owner = auth.workspace();
-
-  // This condition is critical it checks that we can identify the workspace and that the current
-  // auth is a user for this workspace. Checking `auth.isUser()` is critical as it would otherwise
-  // be possible to access data sources without being authenticated.
-  if (!owner || !auth.isUser()) {
-    return {};
-  }
-
-  if (DISABLE_QUERIES) {
-    return {};
-  }
-
-  const replicaDb = getFrontReplicaDbConnection();
-
+): Promise<Map<string, MCPServerUsageType["agents"]>> {
+  const workspace = auth.getNonNullableWorkspace();
   const { clause, params } = await buildVisibilityFilter(auth);
 
-  // biome-ignore lint/plugin/noRawSql: Read-only analytics query on replica.
-  const agentRows = await replicaDb.query<MCPServerAgentUsageRow>(
-    `
+  const rows =
+    // biome-ignore lint/plugin/noRawSql: Read-only analytics query on replica.
+    await getFrontReplicaDbConnection().query<MCPServerAgentUsageRow>(
+      `
     SELECT
       msv."internalMCPServerId",
       msv."remoteMCPServerId",
@@ -139,27 +107,92 @@ export async function getToolsUsage(
     WHERE ${clause}
     GROUP BY msv."internalMCPServerId", msv."remoteMCPServerId"
     `,
-    { replacements: params, type: QueryTypes.SELECT }
+      { replacements: params, type: QueryTypes.SELECT }
+    );
+
+  return new Map(
+    rows.map((row) => [
+      getMCPServerId(row, workspace.id),
+      row.sIds.map((sId, index) => ({
+        sId,
+        name: row.names[index],
+        pictureUrl: row.pictureUrls[index],
+      })),
+    ])
   );
+}
 
-  const result: MCPServersUsage = {};
-  for (const row of agentRows) {
-    const { key, usage } = rowToUsageEntry(row, owner.id);
-    result[key] = usage;
-  }
-
+async function fetchSkillsByMCPServer(
+  auth: Authenticator
+): Promise<Map<string, UsedBySkillType[]>> {
   if (!auth.isAdmin()) {
-    return result;
+    return new Map();
   }
 
-  const usedBySkills = await SkillResource.batchFetchUsedByMCPServers(auth);
-  for (const [key, skills] of usedBySkills) {
-    const usage = result[key] ?? { count: 0, agents: [], skills: [] };
-    result[key] = {
-      ...usage,
-      skills,
+  const skills = await SkillResource.listByWorkspace(auth, {
+    status: "active",
+    withInstructions: false,
+    withTools: true,
+    withFileAttachments: false,
+  });
+
+  const skillsByMCPServer = new Map<string, UsedBySkillType[]>();
+  for (const skill of skills) {
+    const usedBySkill: UsedBySkillType = {
+      sId: skill.sId,
+      name: skill.name,
+      icon: skill.icon,
     };
+
+    for (const mcpServerId of new Set(
+      skill.mcpServerViews.map((view) => view.mcpServerId)
+    )) {
+      skillsByMCPServer.set(mcpServerId, [
+        ...(skillsByMCPServer.get(mcpServerId) ?? []),
+        usedBySkill,
+      ]);
+    }
   }
 
-  return result;
+  return new Map(
+    [...skillsByMCPServer].map(([mcpServerId, usedBySkills]) => [
+      mcpServerId,
+      [...usedBySkills].sort((a, b) => a.name.localeCompare(b.name)),
+    ])
+  );
+}
+
+export async function getMCPServersUsage(
+  auth: Authenticator
+): Promise<MCPServersUsage> {
+  // Checking `auth.isUser()` is critical. Otherwise this endpoint could expose
+  // workspace configuration without an authenticated workspace user.
+  if (!auth.workspace() || !auth.isUser() || DISABLE_QUERIES) {
+    return {};
+  }
+
+  const [agentsByMCPServer, skillsByMCPServer] = await Promise.all([
+    fetchAgentsByMCPServer(auth),
+    fetchSkillsByMCPServer(auth),
+  ]);
+  const mcpServerIds = new Set([
+    ...agentsByMCPServer.keys(),
+    ...skillsByMCPServer.keys(),
+  ]);
+
+  return Object.fromEntries(
+    [...mcpServerIds].map((mcpServerId) => {
+      const agents = agentsByMCPServer.get(mcpServerId) ?? [];
+      const skills = skillsByMCPServer.get(mcpServerId) ?? [];
+
+      return [
+        mcpServerId,
+        {
+          count: agents.length + skills.length,
+          agents,
+          skills,
+        },
+      ];
+    })
+  );
 }

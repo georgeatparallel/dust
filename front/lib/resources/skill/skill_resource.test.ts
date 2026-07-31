@@ -1785,38 +1785,6 @@ describe("SkillResource", () => {
     });
   });
 
-  describe("batchFetchUsedByMCPServers", () => {
-    it("returns active skills using each MCP server", async () => {
-      const server = await RemoteMCPServerFactory.create(testContext.workspace);
-      const serverView = await MCPServerViewFactory.create(
-        testContext.workspace,
-        server.sId,
-        testContext.globalSpace
-      );
-      const activeSkill = await SkillFactory.create(testContext.authenticator, {
-        name: "Active skill",
-        mcpServerViews: [serverView],
-      });
-      await SkillFactory.create(testContext.authenticator, {
-        name: "Archived skill",
-        status: "archived",
-        mcpServerViews: [serverView],
-      });
-
-      const usedBySkills = await SkillResource.batchFetchUsedByMCPServers(
-        testContext.authenticator
-      );
-
-      expect(usedBySkills.get(server.sId)).toEqual([
-        {
-          sId: activeSkill.sId,
-          name: activeSkill.name,
-          icon: activeSkill.icon,
-        },
-      ]);
-    });
-  });
-
   describe("listByDataSourceViewIds", () => {
     it("should return skills that use any of the given data source view IDs", async () => {
       const space = await SpaceFactory.regular(testContext.workspace);
