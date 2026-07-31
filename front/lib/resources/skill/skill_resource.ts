@@ -1545,6 +1545,87 @@ export class SkillResource extends BaseResource<SkillConfigurationModel> {
   }
 
   /**
+   * Batch fetch active custom skills using each MCP server.
+   * Keyed by MCP server sId across all of its views.
+   */
+  static async batchFetchUsedByMCPServers(
+    auth: Authenticator
+  ): Promise<Map<string, UsedBySkillType[]>> {
+    assert(auth.isAdmin(), "Only admins can list skills using MCP servers");
+
+    const workspace = auth.getNonNullableWorkspace();
+    const configurations = await SkillMCPServerConfigurationModel.findAll({
+      attributes: ["skillConfigurationId", "mcpServerViewId"],
+      where: { workspaceId: workspace.id },
+    });
+
+    if (configurations.length === 0) {
+      return new Map();
+    }
+
+    const skills = await this.model.findAll({
+      attributes: ["id", "name", "icon"],
+      where: {
+        id: {
+          [Op.in]: uniq(
+            configurations.map((config) => config.skillConfigurationId)
+          ),
+        },
+        status: "active",
+        workspaceId: workspace.id,
+      },
+    });
+    const skillByModelId = new Map(skills.map((skill) => [skill.id, skill]));
+
+    const activeConfigurations = configurations.filter((config) =>
+      skillByModelId.has(config.skillConfigurationId)
+    );
+    const mcpServerViews = await MCPServerViewResource.fetchByModelIds(
+      auth,
+      uniq(activeConfigurations.map((config) => config.mcpServerViewId)),
+      { includeMetadata: false }
+    );
+    const mcpServerViewByModelId = new Map(
+      mcpServerViews.map((view) => [view.id, view])
+    );
+
+    const skillsByMCPServerId = new Map<
+      string,
+      Map<ModelId, UsedBySkillType>
+    >();
+    for (const configuration of activeConfigurations) {
+      const skill = skillByModelId.get(configuration.skillConfigurationId);
+      const mcpServerView = mcpServerViewByModelId.get(
+        configuration.mcpServerViewId
+      );
+      if (!skill || !mcpServerView) {
+        continue;
+      }
+
+      const skillsByModelId =
+        skillsByMCPServerId.get(mcpServerView.mcpServerId) ?? new Map();
+      skillsByModelId.set(skill.id, {
+        sId: this.modelIdToSId({
+          id: skill.id,
+          workspaceId: workspace.id,
+        }),
+        name: skill.name,
+        icon: skill.icon,
+      });
+      skillsByMCPServerId.set(mcpServerView.mcpServerId, skillsByModelId);
+    }
+
+    return new Map(
+      [...skillsByMCPServerId].map(([mcpServerId, skillsByModelId]) => [
+        mcpServerId,
+        [...skillsByModelId.values()].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        ),
+      ])
+    );
+  }
+
+  /**
    * List skills that use any of the given MCP server view IDs.
    * Used during space deletion to find skills that need to be updated.
    */

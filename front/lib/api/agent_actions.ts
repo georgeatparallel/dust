@@ -24,12 +24,6 @@ interface MCPServerAgentUsageRow extends MCPServerIdentityRow {
   pictureUrls: string[];
 }
 
-interface MCPServerSkillUsageRow extends MCPServerIdentityRow {
-  skillId: ModelId;
-  skillName: string;
-  skillIcon: string | null;
-}
-
 /**
  * Returns the list of agent IDs visible to the current user (used for
  * non-admin visibility filtering).
@@ -158,46 +152,12 @@ export async function getToolsUsage(
     return result;
   }
 
-  // biome-ignore lint/plugin/noRawSql: Read-only analytics query on replica.
-  const skillRows = await replicaDb.query<MCPServerSkillUsageRow>(
-    `
-    SELECT DISTINCT
-      msv."internalMCPServerId",
-      msv."remoteMCPServerId",
-      sc."id" AS "skillId",
-      sc."name" AS "skillName",
-      sc."icon" AS "skillIcon"
-    FROM skill_configurations sc
-    INNER JOIN skill_mcp_server_configurations smsc
-      ON smsc."skillConfigurationId" = sc."id"
-    INNER JOIN mcp_server_views msv
-      ON msv."id" = smsc."mcpServerViewId"
-    WHERE sc."status" = 'active'
-      AND sc."workspaceId" = :workspace_id
-    ORDER BY sc."name", sc."id"
-    `,
-    {
-      replacements: { workspace_id: owner.id },
-      type: QueryTypes.SELECT,
-    }
-  );
-
-  for (const row of skillRows) {
-    const key = getMCPServerUsageKey(row, owner.id);
+  const usedBySkills = await SkillResource.batchFetchUsedByMCPServers(auth);
+  for (const [key, skills] of usedBySkills) {
     const usage = result[key] ?? { count: 0, agents: [], skills: [] };
     result[key] = {
       ...usage,
-      skills: [
-        ...usage.skills,
-        {
-          sId: SkillResource.modelIdToSId({
-            id: row.skillId,
-            workspaceId: owner.id,
-          }),
-          name: row.skillName,
-          icon: row.skillIcon,
-        },
-      ],
+      skills,
     };
   }
 
