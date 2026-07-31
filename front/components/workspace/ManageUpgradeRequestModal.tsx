@@ -41,18 +41,6 @@ export function ManageUpgradeRequestModal({
   onSetCreditAmount,
 }: ManageUpgradeRequestModalProps) {
   const actions: ManageAction[] = [
-    ...(canUpgradePlan
-      ? [
-          {
-            key: "upgrade-plan",
-            icon: ArrowUp,
-            label: "Upgrade to max plan",
-            description:
-              "Move this member to the richest seat the plan offers.",
-            onClick: () => request && onUpgradePlan(request),
-          },
-        ]
-      : []),
     {
       key: "allow-unlimited-spend",
       icon: Infinity,
@@ -67,6 +55,18 @@ export function ManageUpgradeRequestModal({
       description: "Choose a specific spend limit for this member.",
       onClick: () => request && onSetCreditAmount(request),
     },
+    ...(canUpgradePlan
+      ? [
+          {
+            key: "upgrade-plan",
+            icon: ArrowUp,
+            label: "Upgrade to max plan",
+            description:
+              "Move this member to the richest seat the plan offers.",
+            onClick: () => request && onUpgradePlan(request),
+          },
+        ]
+      : []),
   ];
 
   return (
