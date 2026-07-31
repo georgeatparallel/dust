@@ -143,19 +143,20 @@ async function fetchSkillsByMCPServer(
     for (const mcpServerId of new Set(
       skill.mcpServerViews.map((view) => view.mcpServerId)
     )) {
-      skillsByMCPServer.set(mcpServerId, [
-        ...(skillsByMCPServer.get(mcpServerId) ?? []),
-        usedBySkill,
-      ]);
+      const usedBySkills = skillsByMCPServer.get(mcpServerId);
+      if (usedBySkills) {
+        usedBySkills.push(usedBySkill);
+      } else {
+        skillsByMCPServer.set(mcpServerId, [usedBySkill]);
+      }
     }
   }
 
-  return new Map(
-    [...skillsByMCPServer].map(([mcpServerId, usedBySkills]) => [
-      mcpServerId,
-      [...usedBySkills].sort((a, b) => a.name.localeCompare(b.name)),
-    ])
-  );
+  for (const usedBySkills of skillsByMCPServer.values()) {
+    usedBySkills.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  return skillsByMCPServer;
 }
 
 export async function getMCPServersUsage(
@@ -176,24 +177,21 @@ export async function getMCPServersUsage(
     fetchAgentsByMCPServer(auth),
     skillsByMCPServerPromise,
   ]);
-  const mcpServerIds = new Set([
-    ...agentsByMCPServer.keys(),
-    ...skillsByMCPServer.keys(),
-  ]);
+  const mcpServerIds = new Set(agentsByMCPServer.keys());
+  for (const mcpServerId of skillsByMCPServer.keys()) {
+    mcpServerIds.add(mcpServerId);
+  }
 
-  return Object.fromEntries(
-    [...mcpServerIds].map((mcpServerId) => {
-      const agents = agentsByMCPServer.get(mcpServerId) ?? [];
-      const skills = skillsByMCPServer.get(mcpServerId) ?? [];
+  const usageByMCPServer: MCPServersUsage = {};
+  for (const mcpServerId of mcpServerIds) {
+    const agents = agentsByMCPServer.get(mcpServerId) ?? [];
+    const skills = skillsByMCPServer.get(mcpServerId) ?? [];
+    usageByMCPServer[mcpServerId] = {
+      count: agents.length + skills.length,
+      agents,
+      skills,
+    };
+  }
 
-      return [
-        mcpServerId,
-        {
-          count: agents.length + skills.length,
-          agents,
-          skills,
-        },
-      ];
-    })
-  );
+  return usageByMCPServer;
 }
