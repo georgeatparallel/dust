@@ -1,13 +1,27 @@
 import type { MembershipUpgradeRequestType } from "@app/types/memberships";
 import {
-  Button,
-  Check,
+  ArrowUp,
+  Avatar,
+  ChevronRight,
+  Coins02,
   Dialog,
   DialogContainer,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Icon,
+  Infinity,
+  ListItem,
 } from "@dust-tt/sparkle";
+import type { ComponentType } from "react";
+
+interface ManageAction {
+  key: string;
+  icon: ComponentType<{ className?: string }>;
+  label: string;
+  description: string;
+  onClick: () => void;
+}
 
 interface ManageUpgradeRequestModalProps {
   request: MembershipUpgradeRequestType | null;
@@ -26,55 +40,87 @@ export function ManageUpgradeRequestModal({
   onAllowUnlimitedSpend,
   onSetCreditAmount,
 }: ManageUpgradeRequestModalProps) {
+  const actions: ManageAction[] = [
+    ...(canUpgradePlan
+      ? [
+          {
+            key: "upgrade-plan",
+            icon: ArrowUp,
+            label: "Upgrade to max plan",
+            description:
+              "Move this member to the richest seat the plan offers.",
+            onClick: () => request && onUpgradePlan(request),
+          },
+        ]
+      : []),
+    {
+      key: "allow-unlimited-spend",
+      icon: Infinity,
+      label: "Allow unlimited spend",
+      description: "Let this member draw from the credit pool with no cap.",
+      onClick: () => request && onAllowUnlimitedSpend(request),
+    },
+    {
+      key: "set-credit-amount",
+      icon: Coins02,
+      label: "Set credit amount",
+      description: "Choose a specific spend limit for this member.",
+      onClick: () => request && onSetCreditAmount(request),
+    },
+  ];
+
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>
-            Manage request from {request?.requester.name}
-          </DialogTitle>
+          <div className="flex items-center gap-3">
+            <Avatar
+              visual={request?.requester.image ?? undefined}
+              name={request?.requester.name}
+              size="md"
+              isRounded
+            />
+            <div>
+              <DialogTitle>{request?.requester.name}</DialogTitle>
+              <p className="text-sm text-muted-foreground">
+                {request?.requester.email}
+              </p>
+            </div>
+          </div>
         </DialogHeader>
         <DialogContainer>
-          <div className="flex flex-col gap-2">
-            {canUpgradePlan && (
-              <Button
-                size="sm"
-                variant="highlight-secondary"
-                icon={Check}
-                label="Upgrade to max plan"
-                className="w-full justify-start"
+          <div className="overflow-hidden rounded-2xl border border-border">
+            {actions.map((action, index) => (
+              <ListItem
+                key={action.key}
+                itemsAlignment="center"
+                hasSeparator={index < actions.length - 1}
                 onClick={() => {
-                  if (request) {
-                    onUpgradePlan(request);
-                  }
+                  action.onClick();
                   onClose();
                 }}
-              />
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              label="Allow unlimited spend"
-              className="w-full justify-start"
-              onClick={() => {
-                if (request) {
-                  onAllowUnlimitedSpend(request);
-                }
-                onClose();
-              }}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              label="Set credit amount"
-              className="w-full justify-start"
-              onClick={() => {
-                if (request) {
-                  onSetCreditAmount(request);
-                }
-                onClose();
-              }}
-            />
+              >
+                <Avatar
+                  icon={action.icon}
+                  size="sm"
+                  isRounded
+                  backgroundColor="bg-highlight-50"
+                />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="heading-sm text-foreground">
+                    {action.label}
+                  </span>
+                  <span className="copy-sm text-muted-foreground">
+                    {action.description}
+                  </span>
+                </div>
+                <Icon
+                  visual={ChevronRight}
+                  size="sm"
+                  className="text-muted-foreground"
+                />
+              </ListItem>
+            ))}
           </div>
         </DialogContainer>
       </DialogContent>
