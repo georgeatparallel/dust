@@ -276,10 +276,18 @@ export function EditSpendLimitModal({
           credits/month
         </span>
       </div>
-      {currentAwuCredits !== null && (
-        <p className="text-xs text-muted-foreground">
-          Current limit: {currentAwuCredits.toLocaleString("en-US")} credits
-        </p>
+      {displayedMember && (
+        <div className="flex flex-col gap-0.5">
+          <p className="text-xs text-muted-foreground">
+            Current allowed overage:{" "}
+            {(currentAwuCredits ?? 0).toLocaleString("en-US")} credits
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Current overage consumption:{" "}
+            {displayedMember.consumedFromPoolAwuCredits.toLocaleString("en-US")}{" "}
+            credits
+          </p>
+        </div>
       )}
       {showsLoweringWarning && (
         <ContentMessage
