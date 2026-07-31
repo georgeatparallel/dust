@@ -6,6 +6,7 @@ import {
   listResolvedUpgradeRequests,
   resolveUpgradeRequest,
 } from "@app/lib/api/credits/upgrade_requests";
+import { upgradeRequestsToCsv } from "@app/lib/api/credits/upgrade_requests_export";
 import type {
   GetUpgradeRequestsResponseBody,
   PatchUpgradeRequestResponseBody,
@@ -38,6 +39,9 @@ const ResolveBodySchema = z.object({
 // "resolved" switches to the admin history view.
 const ListUpgradeRequestsQuerySchema = z.object({
   status: z.union([z.literal("pending"), z.literal("resolved")]).optional(),
+  // Omitted/"json" preserves the existing response body; "csv" streams a
+  // downloadable file instead — used by the History tab's export button.
+  format: z.union([z.literal("json"), z.literal("csv")]).optional(),
 });
 
 const CreateUpgradeRequestBodySchema = z.object({
@@ -93,14 +97,27 @@ app.get(
   "/",
   ensureIsManager(),
   validate("query", ListUpgradeRequestsQuerySchema),
-  async (ctx): HandlerResult<GetUpgradeRequestsResponseBody> => {
+  async (ctx) => {
     const auth = ctx.get("auth");
-    const { status } = ctx.req.valid("query");
+    const { status, format } = ctx.req.valid("query");
     const requests =
       status === "resolved"
         ? await listResolvedUpgradeRequests(auth)
         : await listPendingUpgradeRequests(auth);
-    return ctx.json({ requests });
+
+    if (format === "csv") {
+      ctx.header("Content-Type", "text/csv");
+      ctx.header(
+        "Content-Disposition",
+        `attachment; filename="dust_upgrade_requests${
+          status === "resolved" ? "_history" : ""
+        }.csv"`
+      );
+      return ctx.body(upgradeRequestsToCsv(requests));
+    }
+
+    const body: GetUpgradeRequestsResponseBody = { requests };
+    return ctx.json(body);
   }
 );
 
